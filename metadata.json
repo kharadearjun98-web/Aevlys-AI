@@ -1,0 +1,7 @@
+{
+  "name": "Aevlys AI - Voice DNA",
+  "description": "A browser-based public speaking, sales pitching, pronunciation, and voice dictation application.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

@@ -180,6 +180,22 @@ input.field{width:7rem;font-family:var(--font-mono)}
 .pron-result-detail{color:var(--dim);font-size:.88rem;margin-top:.35rem}
 .pron-score-track{height:7px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:.75rem}
 .pron-score-track span{display:block;height:100%;width:0;background:var(--grad);transition:width .35s ease}
+.pron-result-card[data-status="error"] .pron-score-track span{background:linear-gradient(120deg,#ff6b86,#ffb36b)}
+.pron-result-card[data-status="warning"] .pron-score-track span{background:linear-gradient(120deg,#ffc857,#33f3a4)}
+.pron-meter{height:6px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:.65rem}
+.pron-meter span{display:block;height:100%;width:0;border-radius:999px;background:var(--grad);transition:width .08s linear}
+.pron-grid{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-top:.75rem}
+.pron-kv{padding:.55rem .7rem;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.02)}
+.pron-kv .val{font-family:var(--font-display);font-weight:650;font-size:1.02rem;line-height:1.25;margin-top:.15rem;overflow-wrap:anywhere}
+.pron-kv .val.interim{color:var(--cy)}
+.pron-alts{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.6rem}
+.pron-alt-chip{font:500 .78rem var(--font-mono);padding:.22rem .55rem;border-radius:8px;border:1px solid var(--line-strong);color:var(--dim);background:rgba(255,255,255,.02)}
+.pron-hist{display:grid;gap:.4rem;margin-top:.75rem;padding-top:.75rem;border-top:1px solid var(--line)}
+.pron-hist-row{display:flex;align-items:center;justify-content:space-between;gap:.6rem;font:400 .8rem var(--font-mono);color:var(--dim);flex-wrap:wrap}
+.pron-hist-row b{color:var(--text);font-weight:500}
+.dictation-live{margin-top:.6rem;padding:.55rem .8rem;border-radius:10px;border:1px dashed var(--line-strong);background:rgba(67,217,255,.05);color:var(--cy);font:400 .9rem/1.45 var(--font-body);min-height:2.2rem}
+.dictation-meter{height:4px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:.5rem}
+.dictation-meter span{display:block;height:100%;width:0;border-radius:999px;background:var(--grad);transition:width .08s linear}
 
 .pace-wrap{position:relative;margin:3rem 16px 3.8rem}
 .pace-track{position:relative;height:10px;border-radius:99px;background:rgba(255,255,255,.08)}
@@ -297,6 +313,7 @@ details.method ul{margin:.9rem 0 0;padding-left:1.1rem;display:grid;gap:.5rem;co
     </a>
     <button type="button" class="pill" id="cap-pill" data-state="checking" title="Enable browser microphone and speech service"><span class="dot"></span><span id="cap-text">Enable browser speech</span></button>
   </header>
+  <div id="global-notice" class="notice" role="status" hidden></div>
 
   <main>
     <!-- ============ DASHBOARD ============ -->
@@ -389,21 +406,53 @@ details.method ul{margin:.9rem 0 0;padding-left:1.1rem;display:grid;gap:.5rem;co
               </div>
               <div class="flex flex-wrap gap-2">
                 <button class="btn btn-ghost btn-sm" id="pron-hear"><svg class="ic"><use href="#i-volume"/></svg>Hear</button>
-                <button class="btn btn-primary btn-sm" id="pron-record"><svg class="ic"><use href="#i-mic"/></svg>Speak word</button>
-                <button class="btn btn-ghost btn-sm" id="pron-retry" hidden>Retry recognition</button>
+                <button class="btn btn-primary btn-sm" id="pron-record"><svg class="ic"><use href="#i-mic"/></svg><span id="pron-record-text">Speak word</span></button>
+                <button class="btn btn-stop btn-sm" id="pron-stop" hidden><svg class="ic"><use href="#i-stop"/></svg>Stop</button>
+                <button class="btn btn-ghost btn-sm" id="pron-retry" hidden><svg class="ic"><use href="#i-redo"/></svg>Retry</button>
               </div>
             </div>
             <div class="mt-4 pron-result-card" id="pron-result-card" data-status="ready">
-              <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center justify-between gap-3 flex-wrap">
                 <div>
-                  <div class="label">Recognition result</div>
+                  <div class="label">Speech recognition result</div>
                   <div class="pron-result-title mt-1" id="pron-result-title">Ready to listen</div>
                 </div>
                 <span class="badge mid" id="pron-result-badge">Waiting</span>
               </div>
+              <div class="pron-meter" id="pron-meter-wrap" hidden aria-label="Microphone level"><span id="pron-meter"></span></div>
+              <div class="pron-grid">
+                <div class="pron-kv">
+                  <div class="label">You said</div>
+                  <div class="val" id="pron-heard">—</div>
+                </div>
+                <div class="pron-kv">
+                  <div class="label">Target word</div>
+                  <div class="val" id="pron-expected">entrepreneur</div>
+                </div>
+                <div class="pron-kv">
+                  <div class="label">Confidence</div>
+                  <div class="val" id="pron-conf">—</div>
+                </div>
+              </div>
               <p class="pron-result-detail" id="pron-result-detail" aria-live="polite">Press “Speak word”, then say the target clearly.</p>
               <div class="pron-score-track" aria-hidden="true"><span id="pron-score-bar"></span></div>
+              <div id="pron-alts-wrap" hidden>
+                <div class="label mt-3">Other interpretations heard</div>
+                <div class="pron-alts" id="pron-alts"></div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 mt-2" id="pron-mic-help" hidden>
+                <button type="button" class="btn btn-primary btn-sm" id="pron-allow-mic"><svg class="ic"><use href="#i-mic"/></svg>Allow microphone</button>
+                <a class="btn btn-ghost btn-sm" id="pron-open-tab" href="#" target="_blank" rel="noopener noreferrer" hidden>Open in new tab</a>
+              </div>
               <p class="metric-note mt-2" id="pron-result" hidden></p>
+              <a class="metric-note mt-2 inline-block underline" id="pron-oxford-link" href="#" target="_blank" rel="noopener noreferrer" hidden style="color:var(--em)">Open Oxford Learner’s Dictionaries</a>
+              <div class="pron-hist" id="pron-hist-wrap" hidden>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="label">Recent attempts</span>
+                  <button type="button" class="metric-note" id="pron-hist-clear" style="background:none;border:0;cursor:pointer;color:var(--faint)">Clear</button>
+                </div>
+                <div id="pron-hist"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -417,9 +466,13 @@ details.method ul{margin:.9rem 0 0;padding-left:1.1rem;display:grid;gap:.5rem;co
         <div class="grid gap-4 lg:grid-cols-[1fr_.72fr]">
           <div>
             <textarea class="field" id="dictation-text" placeholder="Dictate or type here. Filler words, Backtrack corrections, formatting, snippets, and custom vocabulary are supported." aria-label="Dictation text"></textarea>
+            <div class="dictation-live" id="dictation-live" hidden aria-live="polite"></div>
+            <div class="dictation-meter" id="dictation-meter-wrap" hidden aria-label="Dictation microphone level"><span id="dictation-meter"></span></div>
             <div class="flex flex-wrap gap-2 mt-3">
               <button class="btn btn-primary btn-sm" id="dictate-start"><svg class="ic"><use href="#i-mic"/></svg>Start dictation</button>
-              <button class="btn btn-ghost btn-sm" id="dictate-stop" disabled>Stop</button>
+              <button class="btn btn-stop btn-sm" id="dictate-stop" disabled><svg class="ic"><use href="#i-stop"/></svg>Stop</button>
+              <button class="btn btn-ghost btn-sm" id="dictate-allow-mic" hidden><svg class="ic"><use href="#i-mic"/></svg>Allow microphone</button>
+              <a class="btn btn-ghost btn-sm" id="dictate-open-tab" href="#" target="_blank" rel="noopener noreferrer" hidden>Open in new tab</a>
               <button class="btn btn-ghost btn-sm" id="dictate-clean">Remove fillers</button>
               <button class="btn btn-ghost btn-sm" id="dictate-format">Auto-format</button>
               <button class="btn btn-ghost btn-sm" id="dictate-backtrack">Backtrack</button>
@@ -1505,29 +1558,121 @@ function analyze(input) {
   function countWords(t) { return ((t || '').toLowerCase().match(/[a-z0-9][a-z0-9’'-]*/g) || []).length; }
   function announce(msg) { $('#sr-status').textContent = msg; }
 
+  /* ---------- shared speech capability & error helpers ---------- */
+  function isMicPolicyBlocked() {
+    try {
+      var pp = document.permissionsPolicy || document.featurePolicy;
+      if (pp && typeof pp.allowsFeature === 'function') return !pp.allowsFeature('microphone');
+    } catch (e) {}
+    return false;
+  }
+  function inEmbeddedFrame() {
+    try { return window.self !== window.top; } catch (e) { return true; }
+  }
+  function canOpenMicMeter(cb) {
+    if (IS_MOBILE || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (isMicPolicyBlocked()) return;
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+      navigator.permissions.query({ name: 'microphone' }).then(function (status) {
+        if (status && status.state === 'granted') cb();
+      }).catch(function () {});
+      return;
+    }
+    cb();
+  }
+  function updateCapPill(ready, label) {
+    var pill = $('#cap-pill'), txt = $('#cap-text');
+    if (!pill || !txt) return;
+    pill.dataset.state = ready ? 'ready' : 'limited';
+    txt.textContent = label;
+  }
+  function speechErrorInfo(code) {
+    var policyBlocked = isMicPolicyBlocked();
+    var blockedMsg = policyBlocked
+      ? 'This preview frame does not allow microphone access. Open the app in a new browser tab to use your microphone.'
+      : inEmbeddedFrame()
+      ? 'Microphone permission was blocked. Click “Allow microphone”, allow mic access in your browser site settings, or open the app in a new tab.'
+      : 'Microphone permission was blocked. Click the lock/settings icon in your browser address bar, set Microphone to Allow, then click Retry.';
+    var map = {
+      'not-allowed': { title: 'Microphone blocked', status: 'error', msg: blockedMsg },
+      'service-not-allowed': { title: 'Speech service blocked', status: 'error', msg: blockedMsg },
+      'audio-capture': { title: 'No microphone found', status: 'error', msg: 'No working microphone was detected. Connect or enable a microphone, then retry.' },
+      'no-speech': { title: 'No speech detected', status: 'warning', msg: 'No speech was detected. Speak clearly after the status says Listening.' },
+      'network': { title: 'Network service issue', status: 'error', msg: 'The browser speech service could not be reached. Check your internet connection and retry.' },
+      'aborted': { title: 'Listening stopped', status: 'warning', msg: 'Listening was interrupted. Press Speak word or Retry to try again.' },
+      'language-not-supported': { title: 'Accent unavailable', status: 'warning', msg: 'The selected language/accent is not supported by this browser speech service. Try American or British English.' },
+      'bad-grammar': { title: 'Recognition error', status: 'error', msg: 'Speech recognition grammar error. Please retry.' }
+    };
+    return map[code] || { title: 'Recognition issue', status: 'error', msg: 'Speech recognition stopped (' + (code || 'unknown') + '). Please retry.' };
+  }
+  function toggleMicRecoveryUI(kind, show, policyBlocked) {
+    if (kind === 'pron') {
+      var help = $('#pron-mic-help');
+      var allow = $('#pron-allow-mic');
+      var link = $('#pron-open-tab');
+      if (help) help.hidden = !show;
+      if (allow) allow.hidden = !show || !!policyBlocked;
+      if (link) {
+        link.href = window.location.href;
+        link.hidden = !(show && (policyBlocked || inEmbeddedFrame()));
+      }
+    } else if (kind === 'dict') {
+      var dAllow = $('#dictate-allow-mic');
+      var dLink = $('#dictate-open-tab');
+      if (dAllow) dAllow.hidden = !show || !!policyBlocked;
+      if (dLink) {
+        dLink.href = window.location.href;
+        dLink.hidden = !(show && (policyBlocked || inEmbeddedFrame()));
+      }
+    }
+  }
+  function isFatalSpeechError(code) {
+    return code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture' || code === 'language-not-supported';
+  }
+  function renderNotice(el, msg, kind) {
+    if (!el) return;
+    if (!msg) { el.hidden = true; el.textContent = ''; return; }
+    el.className = 'notice' + (kind === 'info' ? ' info' : '');
+    el.replaceChildren();
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'ic');
+    var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', kind === 'info' ? '#i-check' : '#i-alert');
+    svg.appendChild(use);
+    var span = document.createElement('span'); span.textContent = msg;
+    el.appendChild(svg); el.appendChild(span);
+    el.hidden = false;
+  }
+
   /* ---------- capability pill ---------- */
   (function () {
-    var pill = $('#cap-pill'), txt = $('#cap-text');
-    if (voiceAvailable) { pill.dataset.state = 'ready'; txt.textContent = 'Live voice ready'; }
+    if (voiceAvailable) updateCapPill(true, 'Live voice ready');
     else {
-      pill.dataset.state = 'limited';
-      txt.textContent = voiceReason === 'policy' ? 'Enable microphone · typed mode' : voiceReason === 'insecure' ? 'Mic needs HTTPS · typed mode' : 'Enable browser speech';
+      var label = voiceReason === 'policy' ? 'Enable microphone · typed mode'
+        : voiceReason === 'insecure' ? 'Mic needs HTTPS · typed mode'
+        : 'Speech API unavailable';
+      updateCapPill(false, label);
     }
   })();
 
   /* ---------- shared browser speech permissions ---------- */
   async function enableBrowserSpeech() {
     if (!SR) {
+      updateCapPill(false, 'Speech API unavailable');
       notify('This browser does not provide speech recognition. Chrome or Edge is recommended.');
       return false;
     }
     if (!window.isSecureContext) {
+      updateCapPill(false, 'Mic needs HTTPS');
       notify('Speech recognition requires localhost or HTTPS.');
       return false;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      notify('This browser cannot access the microphone.');
-      return false;
+      voiceAvailable = true;
+      voiceReason = '';
+      updateCapPill(true, 'Live voice ready');
+      notify('Speech recognition is available. Start speaking to grant microphone permission.', 'info');
+      return true;
     }
     try {
       var stream = await navigator.mediaDevices.getUserMedia({
@@ -1536,19 +1681,15 @@ function analyze(input) {
       stream.getTracks().forEach(function (track) { track.stop(); });
       voiceAvailable = true;
       voiceReason = '';
-      var pill = $('#cap-pill'), txt = $('#cap-text');
-      pill.dataset.state = 'ready';
-      txt.textContent = 'Live browser voice ready';
-      $('#mode-voice').disabled = false;
+      updateCapPill(true, 'Live browser voice ready');
+      if ($('#mode-voice')) $('#mode-voice').disabled = false;
       notify('Browser microphone and speech service enabled.', 'info');
       return true;
     } catch (error) {
       voiceAvailable = false;
       voiceReason = 'policy';
-      var pill = $('#cap-pill'), txt = $('#cap-text');
-      pill.dataset.state = 'limited';
-      txt.textContent = 'Microphone blocked';
-      $('#mode-voice').disabled = true;
+      updateCapPill(false, 'Microphone blocked');
+      if ($('#mode-voice')) $('#mode-voice').disabled = !SR;
       notify('Allow microphone access for this site in browser settings, then enable browser speech again.');
       return false;
     }
@@ -1643,25 +1784,21 @@ function analyze(input) {
 
   /* ---------- notice ---------- */
   function notify(msg, kind) {
-    var n = $('#notice');
-    if (!msg) { n.hidden = true; n.textContent = ''; return; }
-    n.className = 'notice' + (kind === 'info' ? ' info' : '');
-    n.replaceChildren();
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'ic');
-    var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    use.setAttribute('href', kind === 'info' ? '#i-check' : '#i-alert');
-    svg.appendChild(use);
-    var span = document.createElement('span'); span.textContent = msg;
-    n.appendChild(svg); n.appendChild(span);
-    n.hidden = false;
-    announce(msg);
+    var target = state.view === 'arena' ? $('#notice') : $('#global-notice');
+    var other = state.view === 'arena' ? $('#global-notice') : $('#notice');
+    if (other) { other.hidden = true; other.textContent = ''; }
+    renderNotice(target, msg, kind);
+    if (msg) announce(msg);
   }
 
   /* ---------- mode ---------- */
-  async function setMode(m) {
-    if (m === 'voice' && !voiceAvailable) {
-      if (!await enableBrowserSpeech()) return;
+  function setMode(m) {
+    if (m === 'voice' && !SR) {
+      notify('This browser does not expose a speech recognition API. Chrome or Edge is recommended.', 'warn');
+      m = 'type';
+    } else if (m === 'voice' && insecure) {
+      notify('Microphone access requires localhost or HTTPS.', 'warn');
+      m = 'type';
     }
     state.mode = m;
     $('#mode-voice').setAttribute('aria-pressed', String(m === 'voice'));
@@ -1776,7 +1913,7 @@ function analyze(input) {
     else if (state.mode === 'voice') { txt.textContent = 'Start speaking'; icon.setAttribute('href', '#i-mic'); }
     else { txt.textContent = 'Start timer'; icon.setAttribute('href', '#i-keys'); }
     $('#btn-cancel').hidden = !rec;
-    $('#mode-voice').disabled = rec || !voiceAvailable;
+    $('#mode-voice').disabled = rec || !SR || insecure;
     $('#mode-type').disabled = rec;
     $$('#fmt-row .fmt-chip').forEach(function (b) { b.disabled = rec; });
     ['#btn-draw', '#btn-shuffle', '#btn-wotd'].forEach(function (sel) { $(sel).disabled = rec; });
@@ -1853,28 +1990,31 @@ function analyze(input) {
 
   /* ---------- audio meter (desktop only, optional) ---------- */
   function startAudioMeter() {
-    if (IS_MOBILE || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
-      if (state.phase !== 'recording') { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      var ctx = new Ctx();
-      var src = ctx.createMediaStreamSource(stream);
-      var an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.6;
-      src.connect(an);
-      state.stream = stream; state.audioCtx = ctx; state.analyser = an; state.buf = new Float32Array(an.fftSize);
-      state.meterTimer = setInterval(function () {
-        an.getFloatTimeDomainData(state.buf);
-        var sum = 0; for (var i = 0; i < state.buf.length; i++) sum += state.buf[i] * state.buf[i];
-        var rms = Math.sqrt(sum / state.buf.length);
-        state.rms = rms;
-        if (rms > 0.03) state.heardSound = true;
-        if (state.clockStarted && state.levels.length < 6000) {
-          var tt = (performance.now() - state.startedAt) / 1000;
-          state.levels.push(rms); state.levelT.push(tt);
-          if (rms > 0.02) { var f0 = detectPitch(state.buf, ctx.sampleRate); if (f0) state.pitch.push({ t: tt, f: f0 }); }
-        }
-      }, 100);
-    }).catch(function () { /* the meter is optional; speech recognition reports permission problems itself */ });
+    canOpenMicMeter(function () {
+      if (state.phase !== 'recording') return;
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+        if (state.phase !== 'recording') { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        var ctx = new Ctx();
+        var src = ctx.createMediaStreamSource(stream);
+        var an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.6;
+        src.connect(an);
+        state.stream = stream; state.audioCtx = ctx; state.analyser = an; state.buf = new Float32Array(an.fftSize);
+        state.meterTimer = setInterval(function () {
+          an.getFloatTimeDomainData(state.buf);
+          var sum = 0; for (var i = 0; i < state.buf.length; i++) sum += state.buf[i] * state.buf[i];
+          var rms = Math.sqrt(sum / state.buf.length);
+          state.rms = rms;
+          if (rms > 0.03) state.heardSound = true;
+          if (state.clockStarted && state.levels.length < 6000) {
+            var tt = (performance.now() - state.startedAt) / 1000;
+            state.levels.push(rms); state.levelT.push(tt);
+            if (rms > 0.02) { var f0 = detectPitch(state.buf, ctx.sampleRate); if (f0) state.pitch.push({ t: tt, f: f0 }); }
+          }
+        }, 100);
+      }).catch(function () { /* optional meter */ });
+    });
   }
   function detectPitch(buf, sr) {
     var N = buf.length, minLag = Math.floor(sr / 400), maxLag = Math.min(N - 2, Math.floor(sr / 75));
@@ -1895,11 +2035,19 @@ function analyze(input) {
   }
 
   /* ---------- speech recognition ---------- */
-  function startRecognition() {
-    state.wantListening = true;
+  var arenaRestartTimer = null;
+  function createArenaRecognizer() {
     var r = new SR();
-    r.continuous = true; r.interimResults = true; r.lang = $('#pron-accent') ? ($('#pron-accent').value || 'en-US') : 'en-US'; r.maxAlternatives = 1;
-    r.onstart = function () { startClock(); };
+    r.continuous = true;
+    r.interimResults = true;
+    r.lang = $('#pron-accent') ? ($('#pron-accent').value || 'en-US') : 'en-US';
+    r.maxAlternatives = 1;
+    r.onstart = function () {
+      voiceAvailable = true;
+      voiceReason = '';
+      updateCapPill(true, 'Live voice ready');
+      startClock();
+    };
     r.onaudiostart = function () { startClock(); };
     r.onresult = function (e) {
       var fin = '', interim = '';
@@ -1926,16 +2074,35 @@ function analyze(input) {
     r.onend = function () {
       state.committed = join(state.committed, state.sessionFinal, state.interim);
       state.sessionFinal = ''; state.interim = ''; state.sid++;
-      if (state.endCb) state.endCb();
-      if (state.wantListening && state.phase === 'recording') {
-        setTimeout(function () { if (state.wantListening && state.recog === r) { try { r.start(); } catch (err) {} } }, 250);
+      if (state.endCb) { state.endCb(); return; }
+      if (state.wantListening && state.phase === 'recording' && state.recog === r) {
+        clearTimeout(arenaRestartTimer);
+        arenaRestartTimer = setTimeout(function () {
+          if (!state.wantListening || state.phase !== 'recording') return;
+          var next = createArenaRecognizer();
+          state.recog = next;
+          try { next.start(); } catch (err) { fallbackToType('Speech recognition stopped unexpectedly.'); }
+        }, 250);
       }
     };
+    return r;
+  }
+  function startRecognition() {
+    if (!SR || insecure) {
+      fallbackToType(!SR ? 'Speech recognition is unavailable in this browser. Switched to typed mode.' : 'Microphone access needs localhost or HTTPS. Switched to typed mode.');
+      return;
+    }
+    stopPronunciationRecognition(true);
+    stopDictation(true);
+    clearTimeout(arenaRestartTimer);
+    state.wantListening = true;
+    var r = createArenaRecognizer();
     state.recog = r;
     try { r.start(); } catch (err) { fallbackToType('Speech recognition could not start in this browser.'); }
   }
   function stopRecognition() {
     return new Promise(function (resolve) {
+      clearTimeout(arenaRestartTimer);
       state.wantListening = false;
       var r = state.recog;
       if (!r) { resolve(); return; }
@@ -1948,16 +2115,18 @@ function analyze(input) {
   }
   function handleSrError(code) {
     if (code === 'no-speech' || code === 'aborted') return;
-    var msg;
-    if (code === 'not-allowed' || code === 'service-not-allowed') msg = 'Microphone access is blocked here. Allow it in your browser, or use typed mode.';
-    else if (code === 'audio-capture') msg = 'No microphone was found on this device.';
-    else if (code === 'network') msg = 'The browser speech service could not be reached. Check internet access and retry.';
-    else msg = 'Speech recognition stopped (' + code + ').';
-    if (countWords(currentTranscript()) > 0) { notify(msg + ' We decoded what was captured so far.', 'warn'); finish(); }
-    else fallbackToType(msg + ' Switched to typed mode.');
+    var info = speechErrorInfo(code);
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      voiceAvailable = false;
+      voiceReason = 'policy';
+      updateCapPill(false, info.title);
+    }
+    if (countWords(currentTranscript()) > 0) { notify(info.msg + ' We decoded what was captured so far.', 'warn'); finish(); }
+    else fallbackToType(info.msg + ' Switched to typed mode.');
   }
   function teardownCapture() {
     clearInterval(state.timer); state.timer = null;
+    clearTimeout(arenaRestartTimer); arenaRestartTimer = null;
     state.wantListening = false;
     if (state.recog) { try { state.recog.abort(); } catch (e) {} }
     state.recog = null; state.endCb = null;
@@ -1966,7 +2135,7 @@ function analyze(input) {
   function fallbackToType(msg) {
     teardownCapture();
     state.phase = 'idle'; state.clockStarted = false;
-    $('#mode-voice').disabled = !voiceAvailable;
+    $('#mode-voice').disabled = !SR || insecure;
     setMode('type');
     notify(msg, 'warn');
   }
@@ -2567,13 +2736,147 @@ function analyze(input) {
     return Math.round((1 - matrix[b.length][a.length] / Math.max(a.length, b.length)) * 100);
   }
 
+  var pronRecognition = null;
+  var pronListening = false;
+  var pronHadFinal = false;
+  var pronGotAnyResult = false;
+  var pronMeterCtx = null;
+  var pronMeterStream = null;
+  var pronMeterTimer = null;
+  var pronTimeout = null;
+  var pronAttempts = [];
+
+  function stopSimpleMeter(kind) {
+    if (kind === 'pron') {
+      clearInterval(pronMeterTimer); pronMeterTimer = null;
+      if (pronMeterStream) pronMeterStream.getTracks().forEach(function (t) { t.stop(); });
+      if (pronMeterCtx) { try { pronMeterCtx.close(); } catch (e) {} }
+      pronMeterStream = null; pronMeterCtx = null;
+      if ($('#pron-meter')) $('#pron-meter').style.width = '0%';
+      if ($('#pron-meter-wrap')) $('#pron-meter-wrap').hidden = true;
+    } else if (kind === 'dict') {
+      clearInterval(dictMeterTimer); dictMeterTimer = null;
+      if (dictMeterStream) dictMeterStream.getTracks().forEach(function (t) { t.stop(); });
+      if (dictMeterCtx) { try { dictMeterCtx.close(); } catch (e) {} }
+      dictMeterStream = null; dictMeterCtx = null;
+      if ($('#dictation-meter')) $('#dictation-meter').style.width = '0%';
+      if ($('#dictation-meter-wrap')) $('#dictation-meter-wrap').hidden = true;
+    }
+  }
+
+  function startSimpleMeter(kind) {
+    canOpenMicMeter(function () {
+      var activeNow = kind === 'pron' ? pronListening : dictationActive;
+      if (!activeNow) return;
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+        var active = kind === 'pron' ? pronListening : dictationActive;
+        if (!active) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        var ctx = new Ctx();
+        var src = ctx.createMediaStreamSource(stream);
+        var an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.5;
+        src.connect(an);
+        var buf = new Float32Array(an.fftSize);
+        var bar = $(kind === 'pron' ? '#pron-meter' : '#dictation-meter');
+        var wrap = $(kind === 'pron' ? '#pron-meter-wrap' : '#dictation-meter-wrap');
+        if (wrap) wrap.hidden = false;
+        var timer = setInterval(function () {
+          an.getFloatTimeDomainData(buf);
+          var sum = 0; for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+          var rms = Math.sqrt(sum / buf.length);
+          var pct = Math.min(100, Math.round(rms * 420));
+          if (bar) bar.style.width = pct + '%';
+        }, 60);
+        if (kind === 'pron') { pronMeterStream = stream; pronMeterCtx = ctx; pronMeterTimer = timer; }
+        else { dictMeterStream = stream; dictMeterCtx = ctx; dictMeterTimer = timer; }
+      }).catch(function () {});
+    });
+  }
+
+  function renderPronHistory() {
+    var wrap = $('#pron-hist-wrap'), list = $('#pron-hist');
+    if (!wrap || !list) return;
+    if (!pronAttempts.length) { wrap.hidden = true; list.replaceChildren(); return; }
+    wrap.hidden = false;
+    list.replaceChildren();
+    pronAttempts.slice(0, 5).forEach(function (item) {
+      var row = document.createElement('div');
+      row.className = 'pron-hist-row';
+      var left = document.createElement('span');
+      left.innerHTML = '';
+      var targetEl = document.createElement('b'); targetEl.textContent = item.target;
+      left.appendChild(targetEl);
+      left.appendChild(document.createTextNode(' ← “' + (item.heard || '—') + '” · ' + item.accent));
+      var right = document.createElement('span');
+      right.className = 'badge ' + (item.score >= 90 ? 'good' : item.score >= 65 ? 'mid' : 'low');
+      right.textContent = item.score + '%';
+      row.appendChild(left);
+      row.appendChild(right);
+      list.appendChild(row);
+    });
+  }
+
+  function bestPronunciationMatch(target, results) {
+    var normTarget = normalizePronunciationText(target);
+    var targetWords = normTarget ? normTarget.split(' ') : [];
+    var seenAlts = new Set();
+    var allAlts = [];
+    var best = { heard: '', score: 0, confidence: null, exact: false, alts: [] };
+
+    for (var r = 0; r < results.length; r++) {
+      var res = results[r];
+      for (var a = 0; a < res.length; a++) {
+        var rawAlt = (res[a].transcript || '').trim();
+        var normAlt = normalizePronunciationText(rawAlt);
+        if (!normAlt) continue;
+        if (!seenAlts.has(normAlt)) { seenAlts.add(normAlt); allAlts.push(normAlt); }
+        var conf = typeof res[a].confidence === 'number' && res[a].confidence > 0 ? Math.round(res[a].confidence * 100) : null;
+
+        var candidates = [normAlt];
+        var words = normAlt.split(' ');
+        if (targetWords.length > 0 && words.length > targetWords.length) {
+          for (var start = 0; start <= words.length - targetWords.length; start++) {
+            candidates.push(words.slice(start, start + targetWords.length).join(' '));
+          }
+        }
+        candidates.forEach(function (cand) {
+          var score = cand === normTarget ? 100 : pronunciationScore(normTarget, cand);
+          if (score > best.score || (score === best.score && conf !== null && (best.confidence === null || conf > best.confidence))) {
+            best = { heard: normAlt, score: score, confidence: conf, exact: cand === normTarget, alts: allAlts.slice() };
+          }
+        });
+      }
+    }
+    best.alts = allAlts.filter(function (x) { return x !== best.heard; }).slice(0, 4);
+    return best;
+  }
+
+  function setPronButtons(listening) {
+    var recBtn = $('#pron-record');
+    var recText = $('#pron-record-text');
+    var stopBtn = $('#pron-stop');
+    if (recBtn) recBtn.disabled = listening;
+    if (recText) recText.textContent = listening ? 'Listening…' : 'Speak word';
+    if (stopBtn) stopBtn.hidden = !listening;
+  }
+
   function setPronunciationWord(word) {
     var item = pronunciationWords.find(function (entry) { return entry.word === word; });
     var target = item ? item.word : word.trim().toLowerCase();
     if (!target) return;
+    if (pronListening) stopPronunciationRecognition(true);
     $('#pron-word').value = target;
     $('#pron-target').textContent = target;
+    $('#pron-expected').textContent = target;
     $('#pron-guide').textContent = item ? item.guide : 'Custom word';
+    $('#pron-heard').textContent = '—';
+    $('#pron-heard').className = 'val';
+    $('#pron-conf').textContent = '—';
+    $('#pron-alts-wrap').hidden = true;
+    $('#pron-alts').replaceChildren();
+    $('#pron-retry').hidden = true;
+    $('#pron-oxford-link').hidden = true;
     setPronunciationResult('ready', 'Ready to listen', 'Press “Speak word”, then say “' + target + '” clearly once.', 0);
   }
 
@@ -2591,85 +2894,224 @@ function analyze(input) {
     return (text || '').toLowerCase().replace(/[^a-z0-9 -]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
-  function setPronunciationResult(status, title, detail, score) {
+  function setPronunciationResult(status, title, detail, score, heardText, isInterim, conf, alts) {
     $('#pron-result-card').dataset.status = status;
     $('#pron-result-title').textContent = title;
     $('#pron-result-detail').textContent = detail;
     $('#pron-result').textContent = detail;
     var badge = $('#pron-result-badge');
-    badge.textContent = status === 'listening' ? 'Listening' : status === 'success' ? 'Matched' : status === 'warning' ? 'Review' : status === 'error' ? 'Issue' : 'Waiting';
+    badge.textContent = status === 'listening' ? 'Listening'
+      : status === 'success' ? 'Matched'
+      : status === 'warning' ? (score > 0 ? 'Close' : 'Review')
+      : status === 'error' ? (score > 0 ? 'Needs work' : 'Issue')
+      : 'Waiting';
     badge.className = 'badge ' + (status === 'success' ? 'good' : status === 'error' ? 'low' : 'mid');
     $('#pron-score-bar').style.width = Math.max(0, Math.min(100, Number(score) || 0)) + '%';
+    if (typeof heardText === 'string') {
+      var hEl = $('#pron-heard');
+      hEl.textContent = heardText || '—';
+      hEl.className = 'val' + (isInterim ? ' interim' : '');
+    }
+    if (typeof conf !== 'undefined') {
+      $('#pron-conf').textContent = conf !== null ? conf + '%' : '—';
+    }
+    if (Array.isArray(alts)) {
+      var aw = $('#pron-alts-wrap'), ac = $('#pron-alts');
+      ac.replaceChildren();
+      if (alts.length) {
+        alts.forEach(function (alt) {
+          var chip = document.createElement('span');
+          chip.className = 'pron-alt-chip';
+          chip.textContent = '“' + alt + '”';
+          ac.appendChild(chip);
+        });
+        aw.hidden = false;
+      } else {
+        aw.hidden = true;
+      }
+    }
+  }
+
+  function stopPronunciationRecognition(silent) {
+    clearTimeout(pronTimeout); pronTimeout = null;
+    var r = pronRecognition;
+    pronRecognition = null;
+    pronListening = false;
+    stopSimpleMeter('pron');
+    setPronButtons(false);
+    if (r) { try { r.abort(); } catch (e) {} }
+    if (!silent && !pronGotAnyResult) {
+      setPronunciationResult('ready', 'Stopped', 'Press “Speak word” whenever you are ready to try again.', 0, '—', false, null, []);
+    }
   }
 
   function startPronunciationRecognition(attempt) {
     var word = $('#pron-word').value.trim();
-    if (!word) return;
-    setPronunciationWord(word);
+    if (!word) {
+      setPronunciationResult('warning', 'Enter a word', 'Type or pick a target word before pressing Speak word.', 0);
+      return;
+    }
+    // Keep target synced without flickering
+    $('#pron-target').textContent = word.toLowerCase();
+    $('#pron-expected').textContent = word.toLowerCase();
+
+    // Stop any other active speech recognition session to avoid mic conflicts
+    stopPronunciationRecognition(true);
+    stopDictation(true);
+    if (state.phase === 'recording') cancelSession();
+
     if (!SR) {
-      setPronunciationResult('error', 'Recognition unavailable', 'This browser does not support live speech recognition. Open the app in Chrome or Edge and allow microphone access.', 0);
+      setPronunciationResult('error', 'Recognition unavailable', 'This browser does not support live speech recognition. Open the app in Chrome or Edge and allow microphone access.', 0, '—', false, null, []);
       $('#pron-retry').hidden = false;
+      updateCapPill(false, 'Speech API unavailable');
       return;
     }
     if (!window.isSecureContext) {
-      setPronunciationResult('error', 'Secure connection required', 'Speech recognition requires localhost or HTTPS. Open the app through the local server.', 0);
+      setPronunciationResult('error', 'Secure connection required', 'Speech recognition requires localhost or HTTPS.', 0, '—', false, null, []);
       $('#pron-retry').hidden = false;
+      updateCapPill(false, 'Mic needs HTTPS');
       return;
     }
 
     attempt = attempt || 1;
+    pronHadFinal = false;
+    pronGotAnyResult = false;
+    pronListening = true;
+
+    var accent = $('#pron-accent').value || 'en-US';
     var recognition = new SR();
-    recognition.lang = $('#pron-accent').value || 'en-US';
+    recognition.lang = accent;
     recognition.interimResults = true;
     recognition.continuous = false;
     recognition.maxAlternatives = 5;
+    pronRecognition = recognition;
 
-    $('#pron-record').disabled = true;
+    setPronButtons(true);
     $('#pron-retry').hidden = true;
-    setPronunciationResult('listening', 'Listening', 'Say “' + word + '” once. Speak at a natural pace.', 0);
+    setPronunciationResult('listening', 'Listening…', 'Say “' + word + '” once clearly (' + accent + ').', 0, 'Waiting for voice…', true, null, []);
+
+    clearTimeout(pronTimeout);
+    pronTimeout = setTimeout(function () {
+      if (pronRecognition === recognition && pronListening) {
+        try { recognition.stop(); } catch (e) {}
+      }
+    }, 8000);
+
+    recognition.onstart = function () {
+      if (pronRecognition !== recognition) return;
+      voiceAvailable = true;
+      voiceReason = '';
+      toggleMicRecoveryUI('pron', false, false);
+      updateCapPill(true, 'Live voice ready');
+      startSimpleMeter('pron');
+    };
 
     recognition.onresult = function (event) {
-      var target = normalizePronunciationText(word);
-      var best = { heard: '', score: 0 };
-      for (var r = 0; r < event.results.length; r++) {
-        for (var a = 0; a < event.results[r].length; a++) {
-          var heard = normalizePronunciationText(event.results[r][a].transcript);
-          var score = pronunciationScore(target, heard);
-          if (score > best.score) best = { heard: heard, score: score };
-        }
+      if (pronRecognition !== recognition) return;
+      pronGotAnyResult = true;
+      var hasFinal = false;
+      for (var i = 0; i < event.results.length; i++) {
+        if (event.results[i].isFinal) hasFinal = true;
       }
-      $('#pron-record').disabled = false;
-      var feedback = best.score >= 95 ? 'Excellent match.' : best.score >= 75 ? 'Close match. Stress the correct syllables and repeat once.' : 'Not close enough. Hear the word, slow down, and break it into syllables.';
-      var status = best.score >= 95 ? 'success' : best.score >= 75 ? 'warning' : 'warning';
-      setPronunciationResult(status, best.score + '% match', 'You said “' + (best.heard || 'unrecognized speech') + '”. ' + feedback, best.score);
+      var best = bestPronunciationMatch(word, event.results);
+      if (!hasFinal) {
+        setPronunciationResult(
+          'listening',
+          'Hearing you…',
+          'Live preview (' + best.score + '% so far). Finish saying “' + word + '”.',
+          best.score,
+          best.heard || 'Listening…',
+          true,
+          best.confidence,
+          best.alts
+        );
+        return;
+      }
+
+      pronHadFinal = true;
+      var status = best.score >= 90 ? 'success' : best.score >= 65 ? 'warning' : 'error';
+      var title = best.exact ? '100% exact match' : best.score + '% match';
+      var feedback = best.score >= 90
+        ? 'Excellent pronunciation.'
+        : best.score >= 65
+        ? 'Close match. Listen once with “Hear”, stress each syllable, and retry.'
+        : 'Needs work. Tap “Hear”, slow down, and pronounce each syllable clearly.';
+      setPronunciationResult(
+        status,
+        title,
+        'You said “' + (best.heard || 'unrecognized speech') + '” vs target “' + word.toLowerCase() + '”. ' + feedback,
+        best.score,
+        best.heard || 'Unrecognized',
+        false,
+        best.confidence,
+        best.alts
+      );
+      pronAttempts.unshift({ target: word.toLowerCase(), heard: best.heard || '—', score: best.score, accent: accent });
+      if (pronAttempts.length > 10) pronAttempts.length = 10;
+      renderPronHistory();
+      $('#pron-retry').hidden = false;
     };
 
     recognition.onerror = function (event) {
-      $('#pron-record').disabled = false;
+      if (pronRecognition !== recognition) return;
+      clearTimeout(pronTimeout); pronTimeout = null;
+      pronListening = false;
+      stopSimpleMeter('pron');
+      setPronButtons(false);
       $('#pron-retry').hidden = false;
-      var message = {
-        network: 'Browser speech service is unavailable right now. Check the internet connection and retry.',
-        notallowed: 'Microphone permission was blocked. Allow microphone access in browser site settings, then retry.',
-        service_not_allowed: 'Browser speech recognition is disabled for this site. Try Chrome or Edge and retry.',
-        audio_capture: 'No working microphone was found. Connect or enable a microphone, then retry.',
-        no_speech: 'No speech was detected. Speak the word once after the button starts listening.',
-        aborted: 'Listening was interrupted. Retry and speak when the status says Listening.'
-      }[event.error] || ('Speech recognition stopped: ' + event.error + '.');
-      setPronunciationResult(event.error === 'no_speech' ? 'warning' : 'error', event.error === 'network' ? 'Network service issue' : event.error === 'no_speech' ? 'No speech detected' : 'Recognition issue', message, 0);
+
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        voiceAvailable = false;
+        voiceReason = 'policy';
+        updateCapPill(false, event.error === 'not-allowed' ? 'Microphone blocked' : 'Speech service blocked');
+        toggleMicRecoveryUI('pron', true, isMicPolicyBlocked());
+      } else {
+        toggleMicRecoveryUI('pron', false, false);
+      }
+      var info = speechErrorInfo(event.error);
+      setPronunciationResult(info.status, info.title, info.msg, 0, pronGotAnyResult ? $('#pron-heard').textContent : '—', false, null, []);
       if (event.error === 'network' && attempt < 2) {
-        setPronunciationResult('warning', 'Network interrupted', 'Browser speech service interrupted. Retrying automatically…', 0);
+        setPronunciationResult('warning', 'Network interrupted', 'Browser speech service interrupted. Retrying automatically…', 0, '—', false, null, []);
         setTimeout(function () { startPronunciationRecognition(attempt + 1); }, 700);
       }
     };
 
-    recognition.onend = function () { $('#pron-record').disabled = false; };
+    recognition.onend = function () {
+      if (pronRecognition !== recognition) return;
+      clearTimeout(pronTimeout); pronTimeout = null;
+      pronRecognition = null;
+      pronListening = false;
+      stopSimpleMeter('pron');
+      setPronButtons(false);
+      if (!pronHadFinal && !pronGotAnyResult) {
+        $('#pron-retry').hidden = false;
+        if ($('#pron-result-card').dataset.status === 'listening') {
+          setPronunciationResult('warning', 'No speech detected', 'Nothing was picked up. Check your microphone and press Retry to speak “' + word + '”.', 0, '—', false, null, []);
+        }
+      } else if (!pronHadFinal && pronGotAnyResult) {
+        // Finalize using the last interim transcript heard
+        var heardFallback = $('#pron-heard').textContent;
+        if (heardFallback && heardFallback !== 'Waiting for voice…') {
+          var scoreFallback = pronunciationScore(normalizePronunciationText(word), normalizePronunciationText(heardFallback));
+          var st = scoreFallback >= 90 ? 'success' : scoreFallback >= 65 ? 'warning' : 'error';
+          setPronunciationResult(st, scoreFallback + '% match', 'Heard “' + heardFallback + '” vs target “' + word.toLowerCase() + '”. Press Retry for another take.', scoreFallback, heardFallback, false, null, []);
+          pronAttempts.unshift({ target: word.toLowerCase(), heard: heardFallback, score: scoreFallback, accent: accent });
+          renderPronHistory();
+          $('#pron-retry').hidden = false;
+        }
+      }
+    };
 
     try {
       recognition.start();
     } catch (error) {
-      $('#pron-record').disabled = false;
+      clearTimeout(pronTimeout); pronTimeout = null;
+      pronRecognition = null;
+      pronListening = false;
+      stopSimpleMeter('pron');
+      setPronButtons(false);
       $('#pron-retry').hidden = false;
-      setPronunciationResult('error', 'Could not start', 'Recognition could not start. Retry or refresh the page.', 0);
+      setPronunciationResult('error', 'Could not start', 'Recognition could not start. Wait a moment and press Retry.', 0, '—', false, null, []);
     }
   }
 
@@ -2704,6 +3146,11 @@ function analyze(input) {
 
   /* ---------- Wispr-style dictation ---------- */
   var dictationRecognition = null;
+  var dictationActive = false;
+  var dictationRestartTimer = null;
+  var dictMeterCtx = null;
+  var dictMeterStream = null;
+  var dictMeterTimer = null;
 
   function cleanDictationFillers() {
     var box = $('#dictation-text');
@@ -2744,55 +3191,148 @@ function analyze(input) {
     $('#dictation-status').textContent = 'Backtracked: “' + removed + '”';
   }
 
-  function startDictation() {
-    if (!SR) {
-      $('#dictation-status').textContent = 'Dictation is unavailable in this browser. Open Chrome or Edge and try again.';
-      return;
-    }
-    dictationRecognition = new SR();
-    dictationRecognition.lang = $('#dictation-language').value || 'en-US';
-    dictationRecognition.continuous = true;
-    dictationRecognition.interimResults = true;
-    var box = $('#dictation-text');
-    $('#dictate-start').disabled = true;
-    $('#dictate-stop').disabled = false;
-    $('#dictation-status').textContent = $('#whisper-mode').checked
-      ? 'Whisper Mode active. Dictate softly in ' + dictationRecognition.lang + '.'
-      : 'Listening in ' + dictationRecognition.lang + '…';
+  function applyCustomDictionary(text) {
+    var customWords = ($('#custom-vocabulary').value || '').split(',').map(function (word) { return word.trim(); }).filter(Boolean);
+    customWords.forEach(function (word) {
+      var pattern = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'gi');
+      text = text.replace(pattern, word);
+    });
+    return text;
+  }
 
-    dictationRecognition.onresult = function (event) {
+  function createDictationRecognizer() {
+    var rec = new SR();
+    rec.lang = $('#dictation-language').value || 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    var box = $('#dictation-text');
+    var live = $('#dictation-live');
+
+    rec.onstart = function () {
+      if (dictationRecognition !== rec) return;
+      voiceAvailable = true;
+      voiceReason = '';
+      toggleMicRecoveryUI('dict', false, false);
+      updateCapPill(true, 'Live voice ready');
+      startSimpleMeter('dict');
+      $('#dictation-status').textContent = $('#whisper-mode').checked
+        ? 'Whisper Mode active. Dictate softly in ' + rec.lang + '.'
+        : 'Listening in ' + rec.lang + '…';
+    };
+
+    rec.onresult = function (event) {
+      if (dictationRecognition !== rec) return;
       var interim = '';
       var finalText = '';
       for (var i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) finalText += event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalText += event.results[i][0].transcript + ' ';
         else interim += event.results[i][0].transcript;
       }
-      if (finalText) {
-        var customWords = $('#custom-vocabulary').value.split(',').map(function (word) { return word.trim(); }).filter(Boolean);
-        customWords.forEach(function (word) {
-          var pattern = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'gi');
-          finalText = finalText.replace(pattern, word);
-        });
+      if (finalText.trim()) {
+        var cleaned = applyCustomDictionary(finalText.trim());
         var separator = box.value && !/[\s]$/.test(box.value) ? ' ' : '';
-        box.value += separator + finalText.trim();
+        box.value += separator + cleaned;
+        box.scrollTop = box.scrollHeight;
       }
-      if (interim) {
-        box.setAttribute('aria-label', 'Dictating: ' + interim);
-        $('#dictation-status').textContent = 'Live: ' + interim;
+      if (interim.trim()) {
+        live.textContent = 'Live: ' + interim.trim();
+        live.hidden = false;
+        $('#dictation-status').textContent = 'Transcribing in ' + rec.lang + '…';
+      } else {
+        live.textContent = '';
+        live.hidden = true;
       }
     };
-    dictationRecognition.onerror = function (event) {
-      $('#dictation-status').textContent = 'Dictation stopped: ' + event.error + '.';
+
+    rec.onerror = function (event) {
+      if (dictationRecognition !== rec) return;
+      if (event.error === 'no-speech' || event.error === 'aborted') return;
+      var info = speechErrorInfo(event.error);
+      if (isFatalSpeechError(event.error)) {
+        dictationActive = false;
+        clearTimeout(dictationRestartTimer);
+        stopSimpleMeter('dict');
+        $('#dictate-start').disabled = false;
+        $('#dictate-stop').disabled = true;
+        live.hidden = true;
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          voiceAvailable = false;
+          voiceReason = 'policy';
+          updateCapPill(false, info.title);
+          toggleMicRecoveryUI('dict', true, isMicPolicyBlocked());
+        }
+      }
+      $('#dictation-status').textContent = info.msg;
     };
-    dictationRecognition.onend = function () {
+
+    rec.onend = function () {
+      if (dictationRecognition !== rec) return;
+      if (dictationActive) {
+        clearTimeout(dictationRestartTimer);
+        dictationRestartTimer = setTimeout(function () {
+          if (!dictationActive) return;
+          var next = createDictationRecognizer();
+          dictationRecognition = next;
+          try { next.start(); } catch (err) { stopDictation(); $('#dictation-status').textContent = 'Dictation stopped unexpectedly.'; }
+        }, 250);
+        return;
+      }
+      dictationRecognition = null;
+      stopSimpleMeter('dict');
+      live.textContent = '';
+      live.hidden = true;
       $('#dictate-start').disabled = false;
       $('#dictate-stop').disabled = true;
     };
-    dictationRecognition.start();
+    return rec;
   }
 
-  function stopDictation() {
-    if (dictationRecognition) dictationRecognition.stop();
+  function startDictation() {
+    if (!SR) {
+      $('#dictation-status').textContent = 'Dictation is unavailable in this browser. Open Chrome or Edge and try again.';
+      updateCapPill(false, 'Speech API unavailable');
+      return;
+    }
+    if (!window.isSecureContext) {
+      $('#dictation-status').textContent = 'Dictation requires localhost or HTTPS.';
+      updateCapPill(false, 'Mic needs HTTPS');
+      return;
+    }
+    stopPronunciationRecognition(true);
+    if (state.phase === 'recording') cancelSession();
+    stopDictation(true);
+
+    dictationActive = true;
+    var rec = createDictationRecognizer();
+    dictationRecognition = rec;
+    $('#dictate-start').disabled = true;
+    $('#dictate-stop').disabled = false;
+    $('#dictation-live').textContent = '';
+    $('#dictation-live').hidden = true;
+    $('#dictation-status').textContent = 'Starting microphone…';
+    try {
+      rec.start();
+    } catch (err) {
+      dictationActive = false;
+      dictationRecognition = null;
+      $('#dictate-start').disabled = false;
+      $('#dictate-stop').disabled = true;
+      $('#dictation-status').textContent = 'Could not start dictation. Check microphone permissions and retry.';
+    }
+  }
+
+  function stopDictation(silent) {
+    dictationActive = false;
+    clearTimeout(dictationRestartTimer); dictationRestartTimer = null;
+    stopSimpleMeter('dict');
+    var r = dictationRecognition;
+    dictationRecognition = null;
+    if (r) { try { r.stop(); } catch (e) {} }
+    if ($('#dictation-live')) { $('#dictation-live').textContent = ''; $('#dictation-live').hidden = true; }
+    if ($('#dictate-start')) $('#dictate-start').disabled = false;
+    if ($('#dictate-stop')) $('#dictate-stop').disabled = true;
+    if (!silent && $('#dictation-status')) $('#dictation-status').textContent = 'Dictation stopped.';
   }
 
   function insertVoiceSnippet() {
@@ -2822,13 +3362,17 @@ function analyze(input) {
 
   /* ---------- wiring ---------- */
   function openArena(id) {
+    stopPronunciationRecognition(true);
+    stopDictation(true);
     if (typeof id === 'string' && FORMATS[id]) setFormat(id);
-    setMode(voiceAvailable ? state.mode : 'type');
+    setMode(SR && !insecure ? state.mode : 'type');
     var msg = '';
-    if (!voiceAvailable) {
-      msg = voiceReason === 'policy' ? 'Microphone access is blocked. Enable browser speech at the top of the page to use voice mode.'
-        : voiceReason === 'insecure' ? 'Microphone access needs localhost or HTTPS.'
-        : 'This browser does not expose a speech recognition API. Chrome or Edge is recommended.';
+    if (!SR) {
+      msg = 'This browser does not expose a speech recognition API. Chrome or Edge is recommended. Using typed mode.';
+    } else if (insecure) {
+      msg = 'Microphone access needs localhost or HTTPS. Using typed mode.';
+    } else if (voiceReason === 'policy') {
+      msg = 'Microphone access was blocked earlier. Allow microphone permissions in browser settings or click Voice to retry.';
     }
     notify(msg, 'warn');
     renderPrompt();
@@ -2836,7 +3380,7 @@ function analyze(input) {
     show('arena');
   }
   $('#cap-pill').addEventListener('click', enableBrowserSpeech);
-  $('#btn-start').addEventListener('click', async function () { if (voiceAvailable || await enableBrowserSpeech()) openArena('pitch'); });
+  $('#btn-start').addEventListener('click', function () { openArena('pitch'); });
   $('#btn-practice').addEventListener('click', function () { $('#practice').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); });
   $('#brand-home').addEventListener('click', function (e) { e.preventDefault(); if (state.phase === 'recording') cancelSession(); show('home'); });
   $('#btn-arena-back').addEventListener('click', function () { if (state.phase === 'recording') cancelSession(); show('home'); });
@@ -2857,8 +3401,15 @@ function analyze(input) {
   $('#btn-copy').addEventListener('click', copySummary);
   $('#type-input').addEventListener('input', function () { state.lastActivity = performance.now(); updateDecodeNow(); if (state.phase === 'recording') updateLiveStats(); });
   $('#pron-hear').addEventListener('click', hearPronunciation);
-  $('#pron-record').addEventListener('click', async function () { if (await enableBrowserSpeech()) startPronunciationRecognition(1); });
-  $('#pron-retry').addEventListener('click', function () { startPronunciationRecognition(1); });
+  $('#pron-record').addEventListener('click', function () { toggleMicRecoveryUI('pron', false, false); startPronunciationRecognition(1); });
+  $('#pron-stop').addEventListener('click', function () { stopPronunciationRecognition(false); });
+  $('#pron-retry').addEventListener('click', function () { toggleMicRecoveryUI('pron', false, false); startPronunciationRecognition(1); });
+  $('#pron-allow-mic').addEventListener('click', async function () {
+    var ok = await enableBrowserSpeech();
+    if (ok) { toggleMicRecoveryUI('pron', false, false); startPronunciationRecognition(1); }
+    else toggleMicRecoveryUI('pron', true, isMicPolicyBlocked());
+  });
+  $('#pron-hist-clear').addEventListener('click', function () { pronAttempts = []; renderPronHistory(); });
   $('#pron-search').addEventListener('input', renderPronunciationWords);
   $('#pron-category').addEventListener('change', renderPronunciationWords);
   $('#pron-difficulty').addEventListener('change', renderPronunciationWords);
@@ -2870,7 +3421,7 @@ function analyze(input) {
   $('#pron-use-search').addEventListener('click', function () {
     var word = $('#pron-search').value.trim().toLowerCase().replace(/[^a-z0-9 -]/g, '');
     if (!word) {
-      $('#pron-result').textContent = 'Enter a word to add it to pronunciation practice.';
+      setPronunciationResult('warning', 'Enter a word', 'Enter a word to add it to pronunciation practice.', 0);
       return;
     }
     setPronunciationWord(word);
@@ -2879,26 +3430,29 @@ function analyze(input) {
     var word = ($('#pron-search').value.trim() || $('#pron-word').value.trim()).toLowerCase();
     var slug = word.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     if (!slug) {
-      $('#pron-result').textContent = 'Enter a word before opening Oxford Learner Dictionaries.';
+      setPronunciationResult('warning', 'Enter a word', 'Enter a word before looking it up in Oxford.', 0);
       return;
     }
     setPronunciationWord(word);
-    $('#pron-result').textContent = 'Looking up “' + word + '” in Oxford…';
+    var link = $('#pron-oxford-link');
+    link.href = 'https://www.oxfordlearnersdictionaries.com/definition/english/' + encodeURIComponent(slug);
+    link.textContent = 'Open “' + word + '” in Oxford Learner’s Dictionaries';
+    link.hidden = false;
+    setPronunciationResult('listening', 'Looking up in Oxford…', 'Fetching IPA pronunciation for “' + word + '”…', 0);
     try {
       var response = await fetch('/api/oxford?word=' + encodeURIComponent(word));
       var data = await response.json();
       if (!response.ok) {
-        $('#pron-result').textContent = data.error || 'Oxford lookup failed.';
+        setPronunciationResult('warning', 'Oxford API not configured', data.error || 'Oxford lookup failed.', 0);
       } else if (data.pronunciations && data.pronunciations.length) {
         $('#pron-guide').textContent = data.pronunciations.map(function (item) { return '/' + item.ipa + '/'; }).join(' · ');
-        $('#pron-result').textContent = 'Oxford IPA loaded for “' + word + '”.';
+        setPronunciationResult('success', 'Oxford IPA loaded', 'Loaded Oxford pronunciation for “' + word + '”. Press Speak word to practice.', 0);
       } else {
-        $('#pron-result').textContent = 'No Oxford pronunciation was returned for “' + word + '”.';
+        setPronunciationResult('warning', 'No IPA found', 'No Oxford pronunciation was returned for “' + word + '”.', 0);
       }
     } catch (error) {
-      $('#pron-result').textContent = 'Oxford API lookup is unavailable. Run the app through server.py.';
+      setPronunciationResult('error', 'Oxford lookup unavailable', 'Could not reach the /api/oxford endpoint.', 0);
     }
-    window.open('https://www.oxfordlearnersdictionaries.com/definition/english/' + encodeURIComponent(slug), '_blank', 'noopener,noreferrer');
   });
   $('#pron-search').addEventListener('keydown', function (event) {
     if (event.key === 'Enter') {
@@ -2906,8 +3460,13 @@ function analyze(input) {
       $('#pron-use-search').click();
     }
   });
-  $('#dictate-start').addEventListener('click', async function () { if (await enableBrowserSpeech()) startDictation(); });
-  $('#dictate-stop').addEventListener('click', stopDictation);
+  $('#dictate-start').addEventListener('click', function () { toggleMicRecoveryUI('dict', false, false); startDictation(); });
+  $('#dictate-stop').addEventListener('click', function () { stopDictation(false); });
+  $('#dictate-allow-mic').addEventListener('click', async function () {
+    var ok = await enableBrowserSpeech();
+    if (ok) { toggleMicRecoveryUI('dict', false, false); startDictation(); }
+    else toggleMicRecoveryUI('dict', true, isMicPolicyBlocked());
+  });
   $('#dictate-clean').addEventListener('click', cleanDictationFillers);
   $('#dictate-format').addEventListener('click', formatDictation);
   $('#dictate-backtrack').addEventListener('click', backtrackDictation);
@@ -2927,10 +3486,20 @@ function analyze(input) {
     var word = $('#pron-word').value.trim().toLowerCase();
     var item = pronunciationWords.find(function (entry) { return entry.word === word; });
     $('#pron-target').textContent = word || '—';
+    $('#pron-expected').textContent = word || '—';
     $('#pron-guide').textContent = item ? item.guide : 'Custom word';
+    $('#pron-heard').textContent = '—';
+    $('#pron-heard').className = 'val';
+    $('#pron-conf').textContent = '—';
+    $('#pron-alts-wrap').hidden = true;
+    $('#pron-alts').replaceChildren();
     setPronunciationResult('ready', 'Ready to listen', 'Press “Speak word”, then say “' + (word || 'the target word') + '” clearly once.', 0);
   });
-  window.addEventListener('pagehide', function () { teardownCapture(); });
+  window.addEventListener('pagehide', function () {
+    teardownCapture();
+    stopPronunciationRecognition(true);
+    stopDictation(true);
+  });
 
   renderProfiles();
   renderFormats();
