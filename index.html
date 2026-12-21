@@ -1476,6 +1476,7 @@ function analyze(input) {
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  var IS_ELECTRON = /Electron| Code\/|VS Code/i.test(navigator.userAgent);
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 
   var micPolicyBlocked = false;
@@ -1484,8 +1485,8 @@ function analyze(input) {
     if (pp && typeof pp.allowsFeature === 'function' && !pp.allowsFeature('microphone')) micPolicyBlocked = true;
   } catch (e) {}
   var insecure = window.isSecureContext === false;
-  var voiceAvailable = !!SR && !micPolicyBlocked && !insecure;
-  var voiceReason = !SR ? 'nosr' : micPolicyBlocked ? 'policy' : insecure ? 'insecure' : '';
+  var voiceAvailable = !!SR && !micPolicyBlocked && !insecure && !IS_ELECTRON;
+  var voiceReason = IS_ELECTRON ? 'electron' : !SR ? 'nosr' : micPolicyBlocked ? 'policy' : insecure ? 'insecure' : '';
 
   var promptIdx = {};
 
@@ -1511,12 +1512,16 @@ function analyze(input) {
     if (voiceAvailable) { pill.dataset.state = 'ready'; txt.textContent = 'Live voice ready'; }
     else {
       pill.dataset.state = 'limited';
-      txt.textContent = voiceReason === 'policy' ? 'Enable microphone · typed mode' : voiceReason === 'insecure' ? 'Mic needs HTTPS · typed mode' : 'Enable browser speech';
+      txt.textContent = voiceReason === 'electron' ? 'Open in Chrome for live voice' : voiceReason === 'policy' ? 'Enable microphone · typed mode' : voiceReason === 'insecure' ? 'Mic needs HTTPS · typed mode' : 'Enable browser speech';
     }
   })();
 
   /* ---------- shared browser speech permissions ---------- */
   async function enableBrowserSpeech() {
+    if (IS_ELECTRON) {
+      notify('Live speech works in Chrome or Edge. Open http://localhost:8000/ in one of those browsers.', 'warn');
+      return false;
+    }
     if (!SR) {
       notify('This browser does not provide speech recognition. Chrome or Edge is recommended.');
       return false;
@@ -2826,7 +2831,8 @@ function analyze(input) {
     setMode(voiceAvailable ? state.mode : 'type');
     var msg = '';
     if (!voiceAvailable) {
-      msg = voiceReason === 'policy' ? 'Microphone access is blocked. Enable browser speech at the top of the page to use voice mode.'
+      msg = voiceReason === 'electron' ? 'This embedded browser cannot provide the Chrome speech backend. Open http://localhost:8000/ in Chrome or Edge.'
+        : voiceReason === 'policy' ? 'Microphone access is blocked. Enable browser speech at the top of the page to use voice mode.'
         : voiceReason === 'insecure' ? 'Microphone access needs localhost or HTTPS.'
         : 'This browser does not expose a speech recognition API. Chrome or Edge is recommended.';
     }
