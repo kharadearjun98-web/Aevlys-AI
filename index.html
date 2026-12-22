@@ -1708,7 +1708,7 @@ function analyze(input) {
   var wotdIdx = Math.floor(Math.random() * WOTD.length);
   function fmt() { return FORMATS[state.fmtId]; }
   function cmode() { return COACH_MODES[state.coachMode]; }
-  function limitSec() { var f = fmt(); return f.red ? f.red + GRACE : PITCH_SECONDS + cmode().grace; }
+  function limitSec() { var f = fmt(); return f.limit || PITCH_SECONDS + cmode().grace; }
   function usesWotd() { return state.fmtId !== 'pitch'; }
   function promptFor(id) { var list = FORMAT_PROMPTS[id]; return list[(promptIdx[id] || 0) % list.length]; }
 
@@ -1731,12 +1731,14 @@ function analyze(input) {
     $('#live-fillers-label').textContent = f.red ? 'Filler count' : 'Fillers';
     $('#type-title').textContent = f.id === 'pitch' ? 'Type or paste your pitch' : 'Type or paste your speech';
     $$('#fmt-row .fmt-chip').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.fmt === f.id)); });
+    $('#ring-time').textContent = fmtTime(limitSec());
+    $('#ring-sub').textContent = 'remaining';
   }
   function setFormat(id) {
     if (!FORMATS[id] || state.phase === 'recording') return;
     var f = FORMATS[id];
     state.fmtId = id; state.topicDrawn = false; state.autoStopped = false;
-    $('#type-seconds').value = String(f.green || PITCH_SECONDS);
+    $('#type-seconds').value = String(f.limit || PITCH_SECONDS);
     renderWotd();
     renderPrompt();
     renderArena();
@@ -1769,21 +1771,15 @@ function analyze(input) {
     $('#lamp-r').classList.toggle('on', l === 'red');
   }
   function setRing(elapsed) {
-    var f = fmt(), C = 590.6, ring = $('#ring');
+    var f = fmt(), limit = limitSec(), C = 590.6, ring = $('#ring');
     ring.classList.remove('warn', 'lg-g', 'lg-y', 'lg-r');
-    if (f.red) {
-      $('#ring-prog').style.strokeDashoffset = String(C * (1 - clamp(elapsed / f.red, 0, 1)));
-      $('#ring-time').textContent = fmtTime(Math.floor(elapsed));
-      var l = lightFor(f, elapsed);
-      if (l !== 'none') ring.classList.add('lg-' + l.charAt(0));
-      $('#ring-sub').textContent = l === 'red' ? 'past red' : 'elapsed';
-    } else {
-      var remaining = Math.max(0, PITCH_SECONDS - elapsed);
-      $('#ring-prog').style.strokeDashoffset = String(C * (1 - remaining / PITCH_SECONDS));
-      $('#ring-time').textContent = fmtTime(Math.ceil(remaining));
-      ring.classList.toggle('warn', remaining <= 10 && state.phase === 'recording');
-      $('#ring-sub').textContent = remaining <= 0 ? 'time is up' : 'remaining';
-    }
+    var remaining = Math.max(0, limit - elapsed);
+    $('#ring-prog').style.strokeDashoffset = String(C * (1 - remaining / limit));
+    $('#ring-time').textContent = fmtTime(Math.ceil(remaining));
+    ring.classList.toggle('warn', remaining <= 10 && state.phase === 'recording');
+    $('#ring-sub').textContent = remaining <= 0 ? 'time is up' : 'remaining';
+    var l = f.red ? lightFor(f, elapsed) : 'none';
+    if (l !== 'none') ring.classList.add('lg-' + l.charAt(0));
     setLamps(elapsed);
   }
 
