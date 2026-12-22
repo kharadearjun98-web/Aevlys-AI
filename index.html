@@ -664,9 +664,8 @@ details.method ul{margin:.9rem 0 0;padding-left:1.1rem;display:grid;gap:.5rem;co
         </div>
         <p class="metric-note" id="next-round-tip">Complete another round to compare this result and track improvement.</p>
         <div class="flex flex-wrap gap-2 mt-4">
-          <button class="btn btn-primary btn-sm" id="btn-next-round"><svg class="ic"><use href="#i-redo"/></svg>Start Next Round</button>
+          <button class="btn btn-primary btn-sm" id="btn-next-round"><svg class="ic"><use href="#i-redo"/></svg>Go for Next Round</button>
           <button class="btn btn-ghost btn-sm" id="btn-repeat-round">Repeat This Round</button>
-          <button class="btn btn-ghost btn-sm" id="btn-change-format">Change Practice Format</button>
           <button class="btn btn-ghost btn-sm" id="btn-round-history">View Recent Decodes</button>
         </div>
       </div>
@@ -2117,13 +2116,23 @@ function analyze(input) {
     $('#res-name').textContent = r.pattern.name + '.';
     $('#res-tag').textContent = r.pattern.cost;
     $('#res-source').textContent = (r.formatId && r.formatId !== 'pitch' ? FORMATS[r.formatId].name + ' · ' : '') + cm.name + ' · ' + r.scoredFrom;
-    $('#next-round-count').textContent = 'Round ' + state.round;
-    $('#next-round-label').textContent = 'Round ' + state.round + ' complete';
-    $('#next-round-title').textContent = r.score >= 75 ? 'Build on this strong round' : 'Train the next weak point';
-    var nextTip = r.drills && r.drills.length
-      ? 'Next round focus: ' + r.drills[0].name + '. ' + r.drills[0].how
-      : 'Next round focus: hold a clear pace, strong ending, and low filler count.';
+    var roundSequence = ['pitch', 'intro', 'final'];
+    var roundNames = { pitch: 'Elevator Pitch', intro: 'Intro Pitch', final: 'Final Pitch' };
+    var currentIndex = roundSequence.indexOf(r.formatId);
+    if (currentIndex < 0) currentIndex = 0;
+    var nextIndex = currentIndex + 1;
+    var nextId = roundSequence[nextIndex];
+    var roundNumber = currentIndex + 1;
+    $('#next-round-count').textContent = 'Round ' + roundNumber + ' of 3';
+    $('#next-round-label').textContent = roundNames[r.formatId] + ' complete';
+    $('#next-round-title').textContent = nextId ? 'Go for ' + roundNames[nextId] : 'Pitch sequence complete';
+    var nextTip = nextId
+      ? 'Next round: ' + roundNames[nextId] + ' — ' + FORMATS[nextId].range + '. ' + (r.drills && r.drills.length ? 'Before it, work on ' + r.drills[0].name + '.' : 'Use the feedback from this round.')
+      : 'All three pitch rounds are complete. Repeat the Final Pitch or review your recent decodes.';
     $('#next-round-tip').textContent = nextTip;
+    $('#btn-next-round').textContent = nextId ? 'Go for ' + roundNames[nextId] : 'Sequence Complete';
+    $('#btn-next-round').disabled = !nextId;
+    $('#btn-next-round').dataset.nextFormat = nextId || '';
     if (r.accent) {
       $('#accent-result').textContent = r.accent.name;
       $('#accent-confidence').textContent = r.accent.confidence ? r.accent.confidence + '% estimate' : 'Not measurable';
@@ -2823,9 +2832,15 @@ function analyze(input) {
   $('#btn-arena-back').addEventListener('click', function () { if (state.phase === 'recording') cancelSession(); show('home'); });
   $('#btn-res-back').addEventListener('click', function () { show('home'); });
   $('#btn-again').addEventListener('click', function () { state.round++; if (state.mode === 'type') $('#type-input').value = ''; resetCapture(); state.topicDrawn = false; openArena(state.fmtId); });
-  $('#btn-next-round').addEventListener('click', function () { state.round++; state.topicDrawn = false; resetCapture(); openArena(state.fmtId); });
-  $('#btn-repeat-round').addEventListener('click', function () { state.round++; state.topicDrawn = false; resetCapture(); openArena(state.fmtId); });
-  $('#btn-change-format').addEventListener('click', function () { show('home'); $('#practice').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); });
+  $('#btn-next-round').addEventListener('click', function () {
+    var nextFormat = $('#btn-next-round').dataset.nextFormat;
+    if (!nextFormat) return;
+    state.round++;
+    state.topicDrawn = false;
+    resetCapture();
+    openArena(nextFormat);
+  });
+  $('#btn-repeat-round').addEventListener('click', function () { resetCapture(); state.topicDrawn = false; openArena(state.fmtId); });
   $('#btn-round-history').addEventListener('click', function () { show('home'); $('#history').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' }); });
   $('#mode-voice').addEventListener('click', function () { setMode('voice'); notify(''); });
   $('#mode-type').addEventListener('click', function () { setMode('type'); });
