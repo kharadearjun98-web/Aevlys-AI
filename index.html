@@ -806,6 +806,7 @@ details.method ul{margin:.9rem 0 0;padding-left:1.1rem;display:grid;gap:.5rem;co
           <div class="stat"><span class="label">Duration</span><b id="stat-time">0:00</b></div>
           <div class="stat"><span class="label">Power words</span><b id="stat-power">0</b></div>
           <div class="stat"><span class="label">Hedges</span><b id="stat-hedges">0</b></div>
+          <div class="stat"><span class="label">Speaking Efficiency</span><b id="stat-efficiency">0%</b><span class="metric-note" id="stat-efficiency-label">Waiting</span></div>
         </div>
       </div>
 
@@ -841,8 +842,8 @@ const GRACE = 30;
 const FORMAT_ORDER = ['pitch', 'intro', 'final'];
 const FORMATS = {
   pitch: { id: 'pitch', name: 'Elevator Pitch', range: '1 min', green: null, yellow: null, red: null, limit: 60, blurb: 'Deliver a focused pitch in 60 seconds.', eyebrow: 'Elevator Pitch Round', tip: 'Open with the problem, show the solution, add proof and close with the ask.' },
-  intro: { id: 'intro', name: 'Intro Pitch', range: '3 min', green: 150, yellow: 165, red: 180, limit: 180, blurb: 'Present a clear introduction in 3 minutes.', eyebrow: 'Intro Pitch Round', tip: 'Cover who you are, what you solve, why it matters and what you want next.' },
-  final: { id: 'final', name: 'Final Pitch', range: '5 min', green: 270, yellow: 285, red: 300, limit: 300, blurb: 'Deliver the complete final pitch in 5 minutes.', eyebrow: 'Final Pitch Round', tip: 'Build a complete story with problem, solution, proof, market, traction and a clear ask.' }
+  intro: { id: 'intro', name: 'Intro Pitch', range: '3 min', green: 150, yellow: 165, red: 180, limit: 180, blurb: 'Present a clear introduction in exactly 3 minutes.', eyebrow: 'Intro Pitch Round · 3 minutes', tip: 'Cover who you are, what you solve, why it matters and what you want next.' },
+  final: { id: 'final', name: 'Final Pitch', range: '5 min', green: 270, yellow: 285, red: 300, limit: 300, blurb: 'Deliver the complete final pitch in exactly 5 minutes.', eyebrow: 'Final Pitch Round · 5 minutes', tip: 'Build a complete story with problem, solution, proof, market, traction and a clear ask.' }
 };
 const FORMAT_PROMPTS = {
   pitch: [
@@ -1442,6 +1443,27 @@ function analyze(input) {
   const accent = analyzeAccent(text);
   const r = Object.assign(base, { hasAudio: audioUsed, wpm: wpm, energy: energy, clarity: clarity, fillers: fillers, fillerRate: fillerRate, fillerCounts: fillerCounts, fillerTop: fillerTop, powerCount: powerCount, hedges: hedges, reps: reps, paceLabel: paceLabel(wpm), signature: signature, asr: asr, scoredFrom: scoredFrom, accent: accent,
     score: score, grade: grade, capNote: capNote, flags: flags, shownFlags: shown, worked: worked.slice(0, cm.maxWorked).map(x => x.t), drills: drills, verdict: verdict, target: target, pattern: pattern, profile: pid, profileName: pattern.name, notMeasured: notMeasured, timing: timing, m: m });
+  function calculateSpeakingEfficiency(result) {
+    if (!result.words || result.durationSec <= 0) return 0;
+    var pace = result.wpm;
+    var paceScore = pace >= 125 && pace <= 165 ? 100
+      : pace >= 110 && pace <= 180 ? 82
+      : pace > 0 ? Math.max(35, 100 - Math.abs(pace - 145) * 1.2)
+      : 0;
+    var fillerScore = Math.max(0, 100 - result.fillerRate * 18);
+    var hedgeScore = Math.max(0, 100 - result.hedges * 12);
+    var timingScore = result.timing && result.timing.ok ? 100
+      : result.durationSec > 0 ? Math.max(30, 100 - Math.min(70, Math.abs(result.durationSec - (result.limit || result.durationSec)) / 3))
+      : 0;
+    var wordDensity = Math.min(100, result.words / Math.max(1, result.durationSec) * 60 / 155 * 100);
+    return Math.round(paceScore * 0.30 + fillerScore * 0.20 + hedgeScore * 0.15 + timingScore * 0.25 + wordDensity * 0.10);
+  }
+
+  r.speakingEfficiency = calculateSpeakingEfficiency(r);
+  r.speakingEfficiencyLabel = r.speakingEfficiency >= 85 ? 'Excellent'
+    : r.speakingEfficiency >= 70 ? 'Good'
+    : r.speakingEfficiency >= 55 ? 'Needs Improvement'
+    : 'Low Efficiency';
   r.wotd = input.wotd ? { word: input.wotd, count: countUses(text, input.wotd) } : null;
   r.evalStruct = f.id === 'evaluation' ? evalStructure(text) : null;
   return r;
@@ -2249,8 +2271,10 @@ function analyze(input) {
     $('#stat-time').textContent = fmtTime(r.durationSec);
     $('#stat-power').textContent = String(r.powerCount);
     $('#stat-hedges').textContent = String(r.hedges);
+    $('#stat-efficiency').textContent = String(r.speakingEfficiency || 0) + '%';
+    $('#stat-efficiency-label').textContent = r.speakingEfficiencyLabel || 'Waiting';
     renderTM(r);
-    announce('Voice DNA decoded. Score ' + r.score + ' out of 100. ' + r.verdict);
+    announce('Voice DNA decoded. Score ' + r.score + ' out of 100. Speaking Efficiency ' + (r.speakingEfficiency || 0) + ' percent. ' + r.verdict);
   }
 
   /* ---------- coach modes ---------- */
