@@ -1476,6 +1476,7 @@ function analyze(input) {
     levels: [], rms: 0, level: 0.14, lastActivity: 0, heardSound: false,
     recog: null, wantListening: false, endCb: null,
     stream: null, audioCtx: null, analyser: null, buf: null, meterTimer: null,
+    sharedMicStream: null, captureRecorder: null, captureChunks: [],
     last: null, fmtId: 'pitch', topicDrawn: false, autoStopped: false,
     coachMode: 'executive', segMap: {}, segOrder: [], levelT: [], pitch: [], lastInput: null, drillFocus: null
   };
@@ -1510,10 +1511,11 @@ function analyze(input) {
       return false;
     }
     try {
-      var stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
-      stream.getTracks().forEach(function (track) { track.stop(); });
+      if (!state.sharedMicStream || state.sharedMicStream.getTracks().every(function (track) { return track.readyState !== 'live'; })) {
+        state.sharedMicStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+        });
+      }
       voiceAvailable = true;
       voiceReason = '';
       var pill = $('#cap-pill'), txt = $('#cap-text');
@@ -1531,6 +1533,27 @@ function analyze(input) {
       $('#mode-voice').disabled = true;
       notify('Allow microphone access for this site in browser settings, then enable browser speech again.');
       return false;
+    }
+  }
+
+  function startMediaCapture() {
+    if (!state.sharedMicStream || !window.MediaRecorder) return false;
+    try {
+      if (state.captureRecorder && state.captureRecorder.state === 'recording') return true;
+      state.captureChunks = [];
+      var preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+      var mimeType = preferred.find(function (type) { return MediaRecorder.isTypeSupported(type); });
+      state.captureRecorder = new MediaRecorder(state.sharedMicStream, mimeType ? { mimeType: mimeType } : undefined);
+      state.captureRecorder.ondataavailable = function (event) { if (event.data && event.data.size) state.captureChunks.push(event.data); };
+      state.captureRecorder.start(250);
+      return true;
+    } catch (error) { return false; }
+  }
+
+  function stopMediaCapture() {
+    if (!state.captureRecorder) return;
+    if (state.captureRecorder.state !== 'inactive') {
+      try { state.captureRecorder.stop(); } catch (error) {}
     }
   }
 
@@ -1915,6 +1938,7 @@ function analyze(input) {
     try { r.start(); } catch (err) { fallbackToType('Speech recognition could not start in this browser.'); }
   }
   function stopRecognition() {
+    stopMediaCapture();
     return new Promise(function (resolve) {
       state.wantListening = false;
       var r = state.recog;
@@ -1938,6 +1962,7 @@ function analyze(input) {
   }
   function teardownCapture() {
     clearInterval(state.timer); state.timer = null;
+    stopMediaCapture();
     state.wantListening = false;
     if (state.recog) { try { state.recog.abort(); } catch (e) {} }
     state.recog = null; state.endCb = null;
@@ -1964,7 +1989,14 @@ function analyze(input) {
     notify('');
     if (state.mode === 'voice') resetCapture();
     state.phase = 'recording'; state.clockStarted = false; state.elapsed = 0;
-    if (state.mode === 'voice') { startRecognition(); startAudioMeter(); }
+    if (state.mode === 'voice') {
+      enableBrowserSpeech().then(function (enabled) {
+        if (!enabled) return;
+        startMediaCapture();
+        startRecognition();
+        startAudioMeter();
+      });
+    }
     else { startClock(); $('#type-input').focus(); }
     clearInterval(state.timer);
     state.timer = setInterval(tick, 200);
@@ -2616,6 +2648,7 @@ function analyze(input) {
 
     $('#pron-record').disabled = true;
     $('#pron-retry').hidden = true;
+    startMediaCapture();
     setPronunciationResult('listening', 'Listening', 'Say “' + word + '” once. Speak at a natural pace.', 0);
 
     recognition.onresult = function (event) {
@@ -2652,7 +2685,7 @@ function analyze(input) {
       }
     };
 
-    recognition.onend = function () { $('#pron-record').disabled = false; };
+    recognition.onend = function () { stopMediaCapture(); $('#pron-record').disabled = false; };
 
     try {
       recognition.start();
@@ -2740,6 +2773,7 @@ function analyze(input) {
       return;
     }
     dictationRecognition = new SR();
+    startMediaCapture();
     dictationRecognition.lang = $('#dictation-language').value || 'en-US';
     dictationRecognition.continuous = true;
     dictationRecognition.interimResults = true;
@@ -2775,6 +2809,7 @@ function analyze(input) {
       $('#dictation-status').textContent = 'Dictation stopped: ' + event.error + '.';
     };
     dictationRecognition.onend = function () {
+      stopMediaCapture();
       $('#dictate-start').disabled = false;
       $('#dictate-stop').disabled = true;
     };
@@ -2782,6 +2817,7 @@ function analyze(input) {
   }
 
   function stopDictation() {
+    stopMediaCapture();
     if (dictationRecognition) dictationRecognition.stop();
   }
 

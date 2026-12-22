@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number.parseInt(process.env.PORT || "3000", 10);
+const PORT = Number.parseInt(process.env.PORT || "8000", 10);
 const HOST = "0.0.0.0";
 const OXFORD_LANGUAGE = process.env.OXFORD_LANGUAGE || "en-gb";
 const OXFORD_APP_ID = process.env.OXFORD_APP_ID || "";
@@ -45,7 +45,7 @@ function findPronunciations(payload) {
 const app = express();
 
 app.use((_req, res, next) => {
-  res.setHeader("Permissions-Policy", "microphone=(self)");
+  res.setHeader("Permissions-Policy", "microphone=*");
   next();
 });
 
