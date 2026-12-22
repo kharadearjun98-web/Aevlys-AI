@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number.parseInt(process.env.PORT || "8000", 10);
+const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 const HOST = "0.0.0.0";
 const OXFORD_LANGUAGE = process.env.OXFORD_LANGUAGE || "en-gb";
 const OXFORD_APP_ID = process.env.OXFORD_APP_ID || "";
@@ -45,7 +45,9 @@ function findPronunciations(payload) {
 const app = express();
 
 app.use((_req, res, next) => {
-  res.setHeader("Permissions-Policy", "microphone=*");
+  res.setHeader("Permissions-Policy", "microphone=(self)");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   next();
 });
 
@@ -117,13 +119,29 @@ app.get("/api/oxford", async (req, res) => {
 });
 
 const indexHtmlPath = path.join(__dirname, "index.html");
+const securityModulePath = path.join(__dirname, "aevlys-security.js");
+const firebaseConfigPath = path.join(__dirname, "firebase-applet-config.json");
 
 app.get("/", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   res.sendFile(indexHtmlPath);
 });
 
 app.get("/index.html", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   res.sendFile(indexHtmlPath);
+});
+
+app.get("/aevlys-security.js", (_req, res) => {
+  res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(securityModulePath);
+});
+
+app.get("/firebase-applet-config.json", (_req, res) => {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(firebaseConfigPath);
 });
 
 app.listen(PORT, HOST, () => {

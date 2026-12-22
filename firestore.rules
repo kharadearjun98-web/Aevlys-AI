@@ -1,0 +1,441 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidThreadId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
+    function isBootstrapAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email == 'arjunkharade242@gmail.com';
+    }
+    function isAdmin() {
+      return isVerified() && (
+        isBootstrapAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---------- Validation Blueprints (Anti-Update-Gap) ----------
+    function isValidAdminRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role == 'user'
+        && data.status in ['active', 'suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicKey(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'kty', 'crv', 'x', 'y', 'fingerprint', 'discoverable', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'kty', 'crv', 'x', 'y', 'fingerprint', 'discoverable', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.kty == 'EC'
+        && data.crv == 'P-256'
+        && data.x is string && data.x.size() >= 32 && data.x.size() <= 128 && data.x.matches('^[A-Za-z0-9_\\-]+$')
+        && data.y is string && data.y.size() >= 32 && data.y.size() <= 128 && data.y.matches('^[A-Za-z0-9_\\-]+$')
+        && data.fingerprint is string && data.fingerprint.size() >= 16 && data.fingerprint.size() <= 128
+        && data.discoverable is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivacySettings(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'consentVoiceAnalysis', 'consentCloudSync', 'consentCoachSharing',
+          'consentAiTraining', 'localOnlyMode', 'e2eEnabled', 'retentionPolicy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'consentVoiceAnalysis', 'consentCloudSync', 'consentCoachSharing',
+          'consentAiTraining', 'localOnlyMode', 'e2eEnabled', 'retentionPolicy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.consentVoiceAnalysis is bool
+        && data.consentCloudSync is bool
+        && data.consentCoachSharing is bool
+        && data.consentAiTraining is bool
+        && data.localOnlyMode is bool
+        && data.e2eEnabled is bool
+        && data.retentionPolicy in ['24h', '7d', '30d', '90d', 'manual']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEncryptedPitch(data, pitchId) {
+      return data.keys().hasAll([
+          'pitchId', 'ownerId', 'titleCipher', 'bodyCipher', 'iv',
+          'algorithm', 'keyFingerprint', 'wordCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'pitchId', 'ownerId', 'titleCipher', 'bodyCipher', 'iv',
+          'algorithm', 'keyFingerprint', 'wordCount', 'createdAt', 'updatedAt'
+        ])
+        && data.pitchId is string && data.pitchId == pitchId && isValidId(data.pitchId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.titleCipher is string && data.titleCipher.size() >= 8 && data.titleCipher.size() <= 4096
+        && data.bodyCipher is string && data.bodyCipher.size() >= 8 && data.bodyCipher.size() <= 32768
+        && data.iv is string && data.iv.size() >= 12 && data.iv.size() <= 64
+        && data.algorithm == 'AES-256-GCM'
+        && data.keyFingerprint is string && data.keyFingerprint.size() >= 16 && data.keyFingerprint.size() <= 128
+        && data.wordCount is int && data.wordCount >= 0 && data.wordCount <= 50000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEncryptedThread(data, threadId) {
+      return data.keys().hasAll(['threadId', 'participantA', 'participantB', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['threadId', 'participantA', 'participantB', 'createdAt', 'updatedAt'])
+        && data.threadId is string && data.threadId == threadId && isValidThreadId(data.threadId)
+        && data.participantA is string && isValidId(data.participantA)
+        && data.participantB is string && isValidId(data.participantB)
+        && data.participantA != data.participantB
+        && data.participantA < data.participantB
+        && data.threadId == data.participantA + '__' + data.participantB
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEncryptedMessage(data, threadId, messageId) {
+      return data.keys().hasAll([
+          'messageId', 'threadId', 'senderId', 'recipientId',
+          'ciphertext', 'iv', 'algorithm', 'senderFingerprint', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'messageId', 'threadId', 'senderId', 'recipientId',
+          'ciphertext', 'iv', 'algorithm', 'senderFingerprint', 'createdAt'
+        ])
+        && data.messageId is string && data.messageId == messageId && isValidId(data.messageId)
+        && data.threadId is string && data.threadId == threadId && isValidThreadId(data.threadId)
+        && data.senderId is string && isValidId(data.senderId)
+        && data.recipientId is string && isValidId(data.recipientId)
+        && data.senderId != data.recipientId
+        && data.ciphertext is string && data.ciphertext.size() >= 8 && data.ciphertext.size() <= 16384
+        && data.iv is string && data.iv.size() >= 12 && data.iv.size() <= 64
+        && data.algorithm == 'ECDH-P256+AES-256-GCM'
+        && data.senderFingerprint is string && data.senderFingerprint.size() >= 16 && data.senderFingerprint.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDeletionRequest(data, requestId) {
+      return data.keys().hasAll(['requestId', 'userId', 'scope', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'userId', 'scope', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.requestId is string && data.requestId == requestId && isValidId(data.requestId)
+        && data.userId is string && isValidId(data.userId)
+        && data.scope in ['all_data', 'encrypted_vault', 'chat_history', 'profile_and_consent']
+        && data.reason is string && data.reason.size() <= 500
+        && data.status in ['pending', 'approved', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data.keys().hasAll(['logId', 'actorId', 'eventType', 'layer', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['logId', 'actorId', 'eventType', 'layer', 'summary', 'createdAt'])
+        && data.logId is string && data.logId == logId && isValidId(data.logId)
+        && data.actorId is string && isValidId(data.actorId)
+        && data.eventType in [
+          'sign_in', 'consent_updated', 'retention_updated', 'key_rotated',
+          'vault_saved', 'vault_deleted', 'message_sent', 'data_exported',
+          'deletion_requested', 'admin_role_updated', 'admin_status_updated',
+          'deletion_processed', 'policy_updated'
+        ]
+        && data.layer in ['layer1_security', 'layer2_comms', 'layer3_control', 'admin_governance']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformConfig(data, configId) {
+      return data.keys().hasAll([
+          'configId', 'privacyBannerText', 'minRetentionPolicy',
+          'encryptionStandard', 'e2eMandatory', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'configId', 'privacyBannerText', 'minRetentionPolicy',
+          'encryptionStandard', 'e2eMandatory', 'updatedBy', 'updatedAt'
+        ])
+        && data.configId is string && data.configId == configId && isValidId(data.configId)
+        && data.privacyBannerText is string && data.privacyBannerText.size() >= 1 && data.privacyBannerText.size() <= 400
+        && data.minRetentionPolicy in ['24h', '7d', '30d', '90d', 'manual']
+        && data.encryptionStandard in ['AES-256-GCM', 'ECDH-P256+AES-256-GCM']
+        && data.e2eMandatory is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- /admins/{uid} ----------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isVerified()
+        && isValidAdminRecord(incoming(), uid)
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    // ---------- /users/{userId} (Non-PII profile) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().role == 'user'
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // ---------- /users/{userId}/private/{docId} (Isolated PII) ----------
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && docId == 'info'
+          && isVerified()
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && docId == 'info'
+          && isVerified()
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // ---------- /publicKeys/{uid} (Opt-in E2E public key directory) ----------
+    match /publicKeys/{uid} {
+      allow get: if isValidId(uid) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.discoverable == true;
+      allow create: if isValidId(uid)
+        && isVerified()
+        && isOwner(uid)
+        && isValidPublicKey(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isVerified()
+        && isOwner(uid)
+        && isValidPublicKey(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'kty', 'crv', 'x', 'y', 'fingerprint', 'discoverable', 'updatedAt']);
+      allow delete: if isValidId(uid) && isVerified() && isOwner(uid);
+    }
+
+    // ---------- /userSettings/{uid} (Strictly owner-only privacy controls) ----------
+    match /userSettings/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isValidId(uid)
+        && isVerified()
+        && isOwner(uid)
+        && isValidPrivacySettings(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isVerified()
+        && isOwner(uid)
+        && isValidPrivacySettings(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'consentVoiceAnalysis', 'consentCloudSync', 'consentCoachSharing',
+          'consentAiTraining', 'localOnlyMode', 'e2eEnabled', 'retentionPolicy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && isVerified() && isOwner(uid);
+    }
+
+    // ---------- /encryptedPitches/{pitchId} (Zero-knowledge owner-only vault) ----------
+    match /encryptedPitches/{pitchId} {
+      allow get: if isValidId(pitchId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(pitchId)
+        && isVerified()
+        && isValidEncryptedPitch(incoming(), pitchId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pitchId)
+        && isVerified()
+        && isValidEncryptedPitch(incoming(), pitchId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().pitchId == existing().pitchId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['titleCipher', 'bodyCipher', 'iv', 'keyFingerprint', 'wordCount', 'updatedAt']);
+      allow delete: if isValidId(pitchId) && isVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    // ---------- /encryptedThreads/{threadId} (Strictly participant-only; zero admin read) ----------
+    match /encryptedThreads/{threadId} {
+      function isThreadMember(data) {
+        return isSignedIn() && (data.participantA == request.auth.uid || data.participantB == request.auth.uid);
+      }
+
+      allow get: if isValidThreadId(threadId) && isThreadMember(existing());
+      allow list: if isSignedIn() && (resource.data.participantA == request.auth.uid || resource.data.participantB == request.auth.uid);
+      allow create: if isValidThreadId(threadId)
+        && isVerified()
+        && isValidEncryptedThread(incoming(), threadId)
+        && (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidThreadId(threadId)
+        && isVerified()
+        && isValidEncryptedThread(incoming(), threadId)
+        && isThreadMember(existing())
+        && incoming().threadId == existing().threadId
+        && incoming().participantA == existing().participantA
+        && incoming().participantB == existing().participantB
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
+      allow delete: if isValidThreadId(threadId) && isVerified() && isThreadMember(existing());
+
+      // ---------- /encryptedThreads/{threadId}/messages/{messageId} (Master Gate + Append-Only) ----------
+      match /messages/{messageId} {
+        function parentThread() {
+          return get(/databases/$(database)/documents/encryptedThreads/$(threadId)).data;
+        }
+        function isParentMember() {
+          let t = parentThread();
+          return isSignedIn() && (t.participantA == request.auth.uid || t.participantB == request.auth.uid);
+        }
+
+        allow get: if isValidThreadId(threadId) && isValidId(messageId) && isParentMember();
+        allow list: if isValidThreadId(threadId) && isParentMember();
+        allow create: if isValidThreadId(threadId)
+          && isValidId(messageId)
+          && isVerified()
+          && isValidEncryptedMessage(incoming(), threadId, messageId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/encryptedThreads/$(threadId))
+          && (
+            (parentThread().participantA == incoming().senderId && parentThread().participantB == incoming().recipientId) ||
+            (parentThread().participantB == incoming().senderId && parentThread().participantA == incoming().recipientId)
+          );
+        allow update: if false;
+        allow delete: if isValidThreadId(threadId) && isValidId(messageId) && isVerified() && isParentMember();
+      }
+    }
+
+    // ---------- /deletionRequests/{requestId} (GDPR queue with terminal lock) ----------
+    match /deletionRequests/{requestId} {
+      allow get: if isValidId(requestId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(requestId)
+        && isVerified()
+        && isValidDeletionRequest(incoming(), requestId)
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId)
+        && isVerified()
+        && isValidDeletionRequest(incoming(), requestId)
+        && isAdmin()
+        && existing().status != 'completed'
+        && incoming().requestId == existing().requestId
+        && incoming().userId == existing().userId
+        && incoming().scope == existing().scope
+        && incoming().reason == existing().reason
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // ---------- /auditLogs/{logId} (Immutable append-only security log) ----------
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && ((isSignedIn() && existing().actorId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.actorId == request.auth.uid);
+      allow create: if isValidId(logId)
+        && isVerified()
+        && isValidAuditLog(incoming(), logId)
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---------- /platformConfig/{configId} (Global privacy banner & policy) ----------
+    match /platformConfig/{configId} {
+      allow get: if configId == 'main' && isSignedIn();
+      allow list: if false;
+      allow create: if configId == 'main'
+        && isValidPlatformConfig(incoming(), configId)
+        && isAdmin()
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if configId == 'main'
+        && isValidPlatformConfig(incoming(), configId)
+        && isAdmin()
+        && incoming().configId == existing().configId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['privacyBannerText', 'minRetentionPolicy', 'encryptionStandard', 'e2eMandatory', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator allowlist entry keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII user profile and account status document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["user"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document containing email address, readable only by owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "PublicKeyBundle": {
+      "title": "PublicKeyBundle",
+      "description": "Published ECDH P-256 public key for WhatsApp-style end-to-end encrypted chat. Never holds private keys.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kty": { "type": "string", "enum": ["EC"] },
+        "crv": { "type": "string", "enum": ["P-256"] },
+        "x": { "type": "string", "minLength": 32, "maxLength": 128, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "y": { "type": "string", "minLength": 32, "maxLength": 128, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "fingerprint": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "discoverable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "kty", "crv", "x", "y", "fingerprint", "discoverable", "createdAt", "updatedAt"]
+    },
+    "UserPrivacySettings": {
+      "title": "UserPrivacySettings",
+      "description": "Layer 3 user privacy controls, granular consent flags, and retention settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "consentVoiceAnalysis": { "type": "boolean" },
+        "consentCloudSync": { "type": "boolean" },
+        "consentCoachSharing": { "type": "boolean" },
+        "consentAiTraining": { "type": "boolean" },
+        "localOnlyMode": { "type": "boolean" },
+        "e2eEnabled": { "type": "boolean" },
+        "retentionPolicy": { "type": "string", "enum": ["24h", "7d", "30d", "90d", "manual"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "consentVoiceAnalysis", "consentCloudSync", "consentCoachSharing", "consentAiTraining", "localOnlyMode", "e2eEnabled", "retentionPolicy", "createdAt", "updatedAt"]
+    },
+    "EncryptedPitch": {
+      "title": "EncryptedPitch",
+      "description": "Client-side AES-256-GCM encrypted pitch or speaking transcript. Strictly owner-only (zero admin read).",
+      "type": "object",
+      "properties": {
+        "pitchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleCipher": { "type": "string", "minLength": 8, "maxLength": 4096 },
+        "bodyCipher": { "type": "string", "minLength": 8, "maxLength": 32768 },
+        "iv": { "type": "string", "minLength": 12, "maxLength": 64 },
+        "algorithm": { "type": "string", "enum": ["AES-256-GCM"] },
+        "keyFingerprint": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "wordCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pitchId", "ownerId", "titleCipher", "bodyCipher", "iv", "algorithm", "keyFingerprint", "wordCount", "createdAt", "updatedAt"]
+    },
+    "EncryptedThread": {
+      "title": "EncryptedThread",
+      "description": "Two-participant metadata document for end-to-end encrypted chat. Zero admin read.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantA": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantB": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadId", "participantA", "participantB", "createdAt", "updatedAt"]
+    },
+    "EncryptedMessage": {
+      "title": "EncryptedMessage",
+      "description": "Append-only end-to-end encrypted message payload (ECDH P-256 + AES-256-GCM ciphertext only).",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "threadId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ciphertext": { "type": "string", "minLength": 8, "maxLength": 16384 },
+        "iv": { "type": "string", "minLength": 12, "maxLength": 64 },
+        "algorithm": { "type": "string", "enum": ["ECDH-P256+AES-256-GCM"] },
+        "senderFingerprint": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "threadId", "senderId", "recipientId", "ciphertext", "iv", "algorithm", "senderFingerprint", "createdAt"]
+    },
+    "DeletionRequest": {
+      "title": "DeletionRequest",
+      "description": "GDPR / Right-to-Be-Forgotten deletion request created by a user and processed by admins.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scope": { "type": "string", "enum": ["all_data", "encrypted_vault", "chat_history", "profile_and_consent"] },
+        "reason": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "userId", "scope", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only privacy and security audit event log.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventType": { "type": "string", "enum": ["sign_in", "consent_updated", "retention_updated", "key_rotated", "vault_saved", "vault_deleted", "message_sent", "data_exported", "deletion_requested", "admin_role_updated", "admin_status_updated", "deletion_processed", "policy_updated"] },
+        "layer": { "type": "string", "enum": ["layer1_security", "layer2_comms", "layer3_control", "admin_governance"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorId", "eventType", "layer", "summary", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global non-PII privacy and security policy banner configuration managed by admins.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "privacyBannerText": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "minRetentionPolicy": { "type": "string", "enum": ["24h", "7d", "30d", "90d", "manual"] },
+        "encryptionStandard": { "type": "string", "enum": ["AES-256-GCM", "ECDH-P256+AES-256-GCM"] },
+        "e2eMandatory": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "privacyBannerText", "minRetentionPolicy", "encryptionStandard", "e2eMandatory", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Administrator allowlist keyed by UID."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII user profile and account status."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII document (email), strictly owner or admin."
+    },
+    "/publicKeys/{uid}": {
+      "schema": { "$ref": "#/entities/PublicKeyBundle" },
+      "description": "Opt-in discoverable ECDH P-256 public keys for E2E chat."
+    },
+    "/userSettings/{uid}": {
+      "schema": { "$ref": "#/entities/UserPrivacySettings" },
+      "description": "Layer 3 privacy settings, consent flags, and retention policies."
+    },
+    "/encryptedPitches/{pitchId}": {
+      "schema": { "$ref": "#/entities/EncryptedPitch" },
+      "description": "Owner-only AES-256-GCM encrypted pitch vault entries."
+    },
+    "/encryptedThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/EncryptedThread" },
+      "description": "Two-participant E2E encrypted thread metadata."
+    },
+    "/encryptedThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/EncryptedMessage" },
+      "description": "Append-only E2E encrypted messages inside a thread."
+    },
+    "/deletionRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/DeletionRequest" },
+      "description": "GDPR deletion request queue."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only privacy and security audit logs."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Global platform privacy banner and encryption policy configuration."
+    }
+  }
+}
