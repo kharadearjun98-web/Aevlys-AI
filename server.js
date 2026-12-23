@@ -45,7 +45,7 @@ function findPronunciations(payload) {
 const app = express();
 
 app.use((_req, res, next) => {
-  res.setHeader("Permissions-Policy", "microphone=(self)");
+  res.setHeader("Permissions-Policy", "microphone=(self), camera=(self)");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   next();
@@ -120,6 +120,7 @@ app.get("/api/oxford", async (req, res) => {
 
 const indexHtmlPath = path.join(__dirname, "index.html");
 const securityModulePath = path.join(__dirname, "aevlys-security.js");
+const gestureModulePath = path.join(__dirname, "aevlys-gesture.js");
 const firebaseConfigPath = path.join(__dirname, "firebase-applet-config.json");
 
 app.get("/", (_req, res) => {
@@ -136,6 +137,12 @@ app.get("/aevlys-security.js", (_req, res) => {
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(securityModulePath);
+});
+
+app.get("/aevlys-gesture.js", (_req, res) => {
+  res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(gestureModulePath);
 });
 
 app.get("/firebase-applet-config.json", (_req, res) => {

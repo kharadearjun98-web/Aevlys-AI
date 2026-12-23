@@ -7,8 +7,8 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "node --check server.js && node --check aevlys-security.js",
-    "lint": "node --check server.js && node --check aevlys-security.js"
+    "build": "node --check server.js && node --check aevlys-security.js && node --check aevlys-gesture.js",
+    "lint": "node --check server.js && node --check aevlys-security.js && node --check aevlys-gesture.js"
   },
   "dependencies": {
     "express": "^4.21.2"

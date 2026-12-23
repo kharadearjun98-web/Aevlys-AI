@@ -3,8 +3,15 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
 } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js";
 import {
   getFirestore,
@@ -49,6 +56,7 @@ const state = {
   auth: null,
   firebaseConfig: null,
   user: null,
+  guestMode: false,
   isAdmin: false,
   userStatus: "active",
   settings: null,
@@ -749,21 +757,36 @@ function renderAuthHeader() {
   const adminContent = $("#admin-dash-content");
 
   const signedIn = Boolean(state.user);
+  const hasAccess = signedIn || state.guestMode;
 
-  if (signInBtn) signInBtn.hidden = signedIn;
-  if (accountChip) accountChip.hidden = !signedIn;
+  if (signInBtn) signInBtn.hidden = hasAccess;
+  if (accountChip) accountChip.hidden = !hasAccess;
   if (userNameEl && signedIn) {
     userNameEl.textContent = clampText(
       state.user.displayName || state.user.email?.split("@")[0],
       28,
       "Account"
     );
+  } else if (userNameEl && state.guestMode) {
+    userNameEl.textContent = "Guest Practice";
   }
-  if (roleBadge && signedIn) {
-    roleBadge.textContent = state.isAdmin ? "ADMIN" : "USER";
-    roleBadge.dataset.role = state.isAdmin ? "admin" : "user";
+  if (roleBadge) {
+    if (signedIn && state.isAdmin) {
+      roleBadge.textContent = "ADMIN";
+      roleBadge.dataset.role = "admin";
+    } else if (signedIn) {
+      roleBadge.textContent = "USER";
+      roleBadge.dataset.role = "user";
+    } else {
+      roleBadge.textContent = "GUEST";
+      roleBadge.dataset.role = "guest";
+    }
   }
-  if (adminNavBtn) adminNavBtn.hidden = !state.isAdmin;
+  const signOutBtn = $("#auth-signout-btn");
+  if (signOutBtn) {
+    signOutBtn.textContent = signedIn ? "Sign out" : "Sign in";
+  }
+  if (adminNavBtn) adminNavBtn.hidden = !(signedIn && state.isAdmin);
 
   if (userGate) userGate.hidden = signedIn;
   if (userContent) userContent.hidden = !signedIn;
@@ -1472,10 +1495,16 @@ function setPortalAuthMode(mode) {
 }
 
 function switchView(view) {
-  // Enforce portal boundaries client-side (backend RBAC enforced by firestore.rules)
   let target = view;
-  if (!state.user) {
+  const guestAllowed = new Set(["home", "arena", "results", "gesture-studio", "user-dashboard", "login"]);
+
+  if (!state.user && !state.guestMode) {
     target = "login";
+  } else if (!state.user && state.guestMode) {
+    if (!guestAllowed.has(target)) {
+      target = "home";
+      showPrivacyBanner("Admin Dashboard is strictly restricted to verified Admin accounts.", "error");
+    }
   } else if (target === "admin-dashboard" && !state.isAdmin) {
     target = "user-dashboard";
     showPrivacyBanner("Admin Dashboard is restricted to verified administrators.", "error");
@@ -1494,6 +1523,7 @@ function switchView(view) {
     const active = btn.dataset.navView === target;
     btn.setAttribute("aria-current", active ? "page" : "false");
   });
+  window.dispatchEvent(new CustomEvent("aevlys:view-changed", { detail: { view: target } }));
   if (target === "user-dashboard" && state.user) {
     loadUserDashboardData();
   } else if (target === "admin-dashboard" && state.user && state.isAdmin) {
@@ -1502,8 +1532,10 @@ function switchView(view) {
 }
 
 window.__aevlysGoHome = () => {
-  if (!state.user || document.body.dataset.auth === "out") {
+  if (!state.user && !state.guestMode) {
     switchView("login");
+  } else if (state.guestMode && !state.user) {
+    switchView("home");
   } else if (state.isAdmin) {
     switchView("admin-dashboard");
   } else {
@@ -1511,7 +1543,59 @@ window.__aevlysGoHome = () => {
   }
 };
 
-/* ---------- Sign In / Sign Out ---------- */
+/* ---------- Sign In / Create Account / Guest / Sign Out ---------- */
+function showDomainHelper(show) {
+  const box = $("#login-domain-helper");
+  const txt = $("#login-domain-text");
+  if (!box || !txt) return;
+  if (!show) {
+    box.hidden = true;
+    return;
+  }
+  const host = window.location.hostname || "this domain";
+  txt.textContent = `Deployed on "${host}". Add this hostname to Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In here. Email/Password and Guest Practice already work immediately.`;
+  box.hidden = false;
+}
+
+function explainAuthError(error) {
+  const code = error?.code || "";
+  if (code === "auth/unauthorized-domain") {
+    showDomainHelper(true);
+    return `Google Sign-In isn't authorized yet for "${window.location.hostname}". Add this domain in Firebase Console (copied below), or use Email Sign-In / Guest Practice right now.`;
+  }
+  if (code === "auth/operation-not-allowed") {
+    return "Email/Password sign-in isn't enabled yet in Firebase Console. Click 'Continue with Google' or 'Continue as Guest' right now — or enable Email/Password under Firebase Console → Authentication → Sign-in method.";
+  }
+  if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+    return "Email or password did not match. Double-check your details, reset your password, or use 'Create Account'.";
+  }
+  if (code === "auth/email-already-in-use") {
+    return "That email already has an account. Switch to 'Sign In' or click 'Forgot password?'.";
+  }
+  if (code === "auth/weak-password") {
+    return "Use a password with at least 6 characters.";
+  }
+  if (code === "auth/invalid-email") {
+    return "Enter a valid email address (for example, name@example.com).";
+  }
+  if (code === "auth/popup-blocked") {
+    return "Popup was blocked by this browser or in-app webview. Use Email Sign-In below or 'Continue as Guest' for instant practice.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "Network connection interrupted. Check your connection or tap 'Continue as Guest' to keep practicing locally.";
+  }
+  return error?.message || code || "Unable to sign in right now.";
+}
+
+function enterGuestPractice() {
+  state.guestMode = true;
+  setLoginAlert("");
+  setPortalAuthMode("guest");
+  renderAuthHeader();
+  switchView("home");
+  showPrivacyBanner("Guest Practice Mode active — Voice DNA & Video Gesture Studios are ready locally. Sign in anytime to sync encrypted data.", "info");
+}
+
 async function handlePortalSignIn(intent) {
   if (!state.auth) return;
   try {
@@ -1520,8 +1604,8 @@ async function handlePortalSignIn(intent) {
     // ignore storage errors
   }
   setLoginAlert("");
+  state.guestMode = false;
 
-  // If already signed in, re-route immediately against verified role
   if (state.auth.currentUser && state.user) {
     if (intent === "admin") {
       if (state.isAdmin) {
@@ -1533,7 +1617,7 @@ async function handlePortalSignIn(intent) {
         setPortalAuthMode("out");
         setLoginAlert(
           "Admin access denied",
-          `Signed in as ${state.user.email || "this Google account"}, which is not in the authorized Admin list. Use User Sign In or switch Google accounts.`,
+          `Signed in as ${state.user.email || "this account"}, which is not in the authorized Admin list. Use User Sign In or switch to the owner Admin Google account.`,
           true
         );
       }
@@ -1550,12 +1634,70 @@ async function handlePortalSignIn(intent) {
   try {
     await signInWithPopup(state.auth, provider);
   } catch (error) {
-    const code = error?.code || "";
-    if (code === "auth/popup-blocked") {
-      setLoginAlert("Popup blocked", "Allow popups for this site and click your sign-in button again.", false);
-    } else if (code !== "auth/popup-closed-by-user") {
-      setLoginAlert("Sign-in error", error.message || code, false);
+    if (error?.code !== "auth/popup-closed-by-user") {
+      setLoginAlert("Sign-in notice", explainAuthError(error), false);
     }
+  }
+}
+
+async function handleEmailAuth(mode) {
+  if (!state.auth) return;
+  const email = ($("#email-auth-input")?.value || "").trim();
+  const password = $("#email-auth-password")?.value || "";
+  const name = ($("#email-auth-name")?.value || "").trim();
+  if (!email) {
+    setLoginAlert("Email required", "Enter your email address to continue.", false);
+    return;
+  }
+  if (!password || password.length < 6) {
+    setLoginAlert("Password required", "Enter a password of at least 6 characters.", false);
+    return;
+  }
+  try {
+    sessionStorage.setItem(PORTAL_INTENT_KEY, "user");
+  } catch {
+    // ignore
+  }
+  setLoginAlert("");
+  state.guestMode = false;
+
+  try {
+    if (mode === "signup") {
+      const cred = await createUserWithEmailAndPassword(state.auth, email, password);
+      if (name) {
+        try {
+          await updateProfile(cred.user, { displayName: clampText(name, MAX_DISPLAY_NAME, "Aevlys Speaker") });
+        } catch {
+          // non-blocking
+        }
+      }
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // non-blocking
+      }
+      showPrivacyBanner("Account created! You can start practicing right away. Check your inbox to verify your email.", "info");
+    } else {
+      await signInWithEmailAndPassword(state.auth, email, password);
+    }
+  } catch (error) {
+    setLoginAlert("Email sign-in notice", explainAuthError(error), false);
+  }
+}
+
+async function handlePasswordReset() {
+  if (!state.auth) return;
+  const email = ($("#email-auth-input")?.value || "").trim();
+  if (!email) {
+    setLoginAlert("Enter your email first", "Type your email address above, then click 'Forgot password?'.", false);
+    return;
+  }
+  try {
+    await sendPasswordResetEmail(state.auth, email);
+    showPrivacyBanner(`Password reset email sent to ${email}.`, "info");
+    setLoginAlert("");
+  } catch (error) {
+    setLoginAlert("Reset notice", explainAuthError(error), false);
   }
 }
 
@@ -1567,9 +1709,10 @@ async function handleSignOut() {
     // ignore
   }
   setLoginAlert("");
-  if (state.auth) {
+  if (state.auth && state.auth.currentUser) {
     await signOut(state.auth);
   }
+  state.guestMode = false;
   state.isAdmin = false;
   state.user = null;
   state.activePeer = null;
@@ -1585,8 +1728,55 @@ async function handleSignOut() {
 function bindEvents() {
   $("#portal-user-signin")?.addEventListener("click", () => handlePortalSignIn("user"));
   $("#portal-admin-signin")?.addEventListener("click", () => handlePortalSignIn("admin"));
+  $("#portal-guest-btn")?.addEventListener("click", enterGuestPractice);
+  $("#login-copy-domain-btn")?.addEventListener("click", async () => {
+    const host = window.location.hostname || "";
+    if (!host || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(host);
+      const btn = $("#login-copy-domain-btn");
+      if (btn) {
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = "Copy Domain"), 1800);
+      }
+      showPrivacyBanner(`Copied "${host}" — add it under Firebase Auth → Settings → Authorized domains.`, "info");
+    } catch {
+      // ignore clipboard errors
+    }
+  });
   $("#user-gate-signin")?.addEventListener("click", () => handlePortalSignIn("user"));
   $("#admin-gate-signin")?.addEventListener("click", () => handlePortalSignIn("admin"));
+
+  // Email/Password Sign In <-> Create Account tabs
+  let emailMode = "signin";
+  const tabSignIn = $("#email-tab-signin");
+  const tabSignUp = $("#email-tab-signup");
+  const nameWrap = $("#email-name-wrap");
+  const submitBtn = $("#email-auth-submit");
+  const setEmailMode = (m) => {
+    emailMode = m;
+    tabSignIn?.setAttribute("aria-pressed", String(m === "signin"));
+    tabSignUp?.setAttribute("aria-pressed", String(m === "signup"));
+    if (nameWrap) nameWrap.hidden = m !== "signup";
+    if (submitBtn) submitBtn.textContent = m === "signup" ? "Create Free User Account" : "Sign In with Email";
+    setLoginAlert("");
+  };
+  tabSignIn?.addEventListener("click", () => setEmailMode("signin"));
+  tabSignUp?.addEventListener("click", () => setEmailMode("signup"));
+  submitBtn?.addEventListener("click", () => handleEmailAuth(emailMode));
+  $("#email-auth-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    handleEmailAuth(emailMode);
+  });
+  $("#email-forgot-btn")?.addEventListener("click", handlePasswordReset);
+  $("#email-pw-toggle")?.addEventListener("click", () => {
+    const pw = $("#email-auth-password");
+    const btn = $("#email-pw-toggle");
+    if (!pw || !btn) return;
+    const showPw = pw.type === "password";
+    pw.type = showPw ? "text" : "password";
+    btn.textContent = showPw ? "Hide" : "Show";
+  });
 
   $("#auth-signout-btn")?.addEventListener("click", handleSignOut);
   $("#admin-back-to-login")?.addEventListener("click", handleSignOut);
@@ -1650,6 +1840,7 @@ async function init() {
     state.app = initializeApp(cfg);
     state.db = getFirestore(state.app, cfg.firestoreDatabaseId);
     state.auth = getAuth(state.app);
+    await setPersistence(state.auth, browserLocalPersistence).catch(() => {});
     state.ready = true;
 
     testConnection();
@@ -1659,13 +1850,16 @@ async function init() {
       state.user = user || null;
       if (!user) {
         state.isAdmin = false;
-        setPortalAuthMode("out");
-        renderAuthHeader();
-        renderGlobalPrivacyBanner();
-        switchView("login");
+        if (!state.guestMode) {
+          setPortalAuthMode("out");
+          renderAuthHeader();
+          renderGlobalPrivacyBanner();
+          switchView("login");
+        }
         return;
       }
 
+      state.guestMode = false;
       let intent = null;
       try {
         intent = sessionStorage.getItem(PORTAL_INTENT_KEY);
@@ -1676,7 +1870,7 @@ async function init() {
       state.isAdmin = await checkAdminStatus(user);
       await ensureUserRecords(user);
 
-      // Block non-admins who explicitly selected Admin Log In
+      // Strictly lock Admin Log In to verified owner/allowlisted Admin accounts
       if (intent === "admin" && !state.isAdmin) {
         setPortalAuthMode("out");
         renderAuthHeader();
@@ -1684,7 +1878,7 @@ async function init() {
         switchView("login");
         setLoginAlert(
           "Admin access denied",
-          `Signed in as ${user.email || "this Google account"}, which does not have Administrator privileges. Open the User Dashboard or switch to an authorized Admin account.`,
+          `Signed in as ${user.email || "this account"}, which does not have Administrator privileges. Open the User Dashboard or switch to the authorized Admin Google account.`,
           true
         );
         return;
@@ -1704,7 +1898,7 @@ async function init() {
       await logAudit(
         "sign_in",
         "layer1_security",
-        `Signed in via Google OAuth (${landing === "admin-dashboard" ? "Admin Portal" : "User Portal"}).`
+        `Signed in (${landing === "admin-dashboard" ? "Admin Portal" : "User Portal"}).`
       );
       renderAuthHeader();
       await loadPlatformConfig();
@@ -1716,7 +1910,7 @@ async function init() {
     });
   } catch (error) {
     console.error("Failed to initialize Aevlys Security:", error);
-    setLoginAlert("Connection issue", "Could not initialize encrypted sign-in. Refresh the page to retry.", false);
+    setLoginAlert("Connection issue", "Cloud sign-in is temporarily unavailable. You can still click 'Continue as Guest' to practice right away.", false);
   }
 }
 

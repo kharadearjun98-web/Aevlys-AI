@@ -217,7 +217,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
-        && isVerified()
+        && isSignedIn()
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().role == 'user'
@@ -225,7 +225,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
-        && isVerified()
+        && isSignedIn()
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().role == existing().role
@@ -243,13 +243,13 @@ service cloud.firestore {
         allow list: if false;
         allow create: if isValidId(userId)
           && docId == 'info'
-          && isVerified()
+          && isSignedIn()
           && isOwner(userId)
           && isValidUserPrivateInfo(incoming(), userId)
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId)
           && docId == 'info'
-          && isVerified()
+          && isSignedIn()
           && isOwner(userId)
           && isValidUserPrivateInfo(incoming(), userId)
           && incoming().uid == existing().uid
@@ -264,20 +264,20 @@ service cloud.firestore {
       allow get: if isValidId(uid) && isSignedIn();
       allow list: if isSignedIn() && resource.data.discoverable == true;
       allow create: if isValidId(uid)
-        && isVerified()
+        && isSignedIn()
         && isOwner(uid)
         && isValidPublicKey(incoming(), uid)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(uid)
-        && isVerified()
+        && isSignedIn()
         && isOwner(uid)
         && isValidPublicKey(incoming(), uid)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'kty', 'crv', 'x', 'y', 'fingerprint', 'discoverable', 'updatedAt']);
-      allow delete: if isValidId(uid) && isVerified() && isOwner(uid);
+      allow delete: if isValidId(uid) && isSignedIn() && isOwner(uid);
     }
 
     // ---------- /userSettings/{uid} (Strictly owner-only privacy controls) ----------
@@ -285,13 +285,13 @@ service cloud.firestore {
       allow get: if isValidId(uid) && isOwner(uid);
       allow list: if false;
       allow create: if isValidId(uid)
-        && isVerified()
+        && isSignedIn()
         && isOwner(uid)
         && isValidPrivacySettings(incoming(), uid)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(uid)
-        && isVerified()
+        && isSignedIn()
         && isOwner(uid)
         && isValidPrivacySettings(incoming(), uid)
         && incoming().uid == existing().uid
@@ -301,7 +301,7 @@ service cloud.firestore {
           'consentVoiceAnalysis', 'consentCloudSync', 'consentCoachSharing',
           'consentAiTraining', 'localOnlyMode', 'e2eEnabled', 'retentionPolicy', 'updatedAt'
         ]);
-      allow delete: if isValidId(uid) && isVerified() && isOwner(uid);
+      allow delete: if isValidId(uid) && isSignedIn() && isOwner(uid);
     }
 
     // ---------- /encryptedPitches/{pitchId} (Zero-knowledge owner-only vault) ----------
@@ -309,13 +309,13 @@ service cloud.firestore {
       allow get: if isValidId(pitchId) && isSignedIn() && existing().ownerId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isValidId(pitchId)
-        && isVerified()
+        && isSignedIn()
         && isValidEncryptedPitch(incoming(), pitchId)
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(pitchId)
-        && isVerified()
+        && isSignedIn()
         && isValidEncryptedPitch(incoming(), pitchId)
         && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
@@ -323,7 +323,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['titleCipher', 'bodyCipher', 'iv', 'keyFingerprint', 'wordCount', 'updatedAt']);
-      allow delete: if isValidId(pitchId) && isVerified() && existing().ownerId == request.auth.uid;
+      allow delete: if isValidId(pitchId) && isSignedIn() && existing().ownerId == request.auth.uid;
     }
 
     // ---------- /encryptedThreads/{threadId} (Strictly participant-only; zero admin read) ----------
@@ -335,13 +335,13 @@ service cloud.firestore {
       allow get: if isValidThreadId(threadId) && isThreadMember(existing());
       allow list: if isSignedIn() && (resource.data.participantA == request.auth.uid || resource.data.participantB == request.auth.uid);
       allow create: if isValidThreadId(threadId)
-        && isVerified()
+        && isSignedIn()
         && isValidEncryptedThread(incoming(), threadId)
         && (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidThreadId(threadId)
-        && isVerified()
+        && isSignedIn()
         && isValidEncryptedThread(incoming(), threadId)
         && isThreadMember(existing())
         && incoming().threadId == existing().threadId
@@ -350,7 +350,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
-      allow delete: if isValidThreadId(threadId) && isVerified() && isThreadMember(existing());
+      allow delete: if isValidThreadId(threadId) && isSignedIn() && isThreadMember(existing());
 
       // ---------- /encryptedThreads/{threadId}/messages/{messageId} (Master Gate + Append-Only) ----------
       match /messages/{messageId} {
@@ -366,7 +366,7 @@ service cloud.firestore {
         allow list: if isValidThreadId(threadId) && isParentMember();
         allow create: if isValidThreadId(threadId)
           && isValidId(messageId)
-          && isVerified()
+          && isSignedIn()
           && isValidEncryptedMessage(incoming(), threadId, messageId)
           && incoming().senderId == request.auth.uid
           && incoming().createdAt == request.time
@@ -376,7 +376,7 @@ service cloud.firestore {
             (parentThread().participantB == incoming().senderId && parentThread().participantA == incoming().recipientId)
           );
         allow update: if false;
-        allow delete: if isValidThreadId(threadId) && isValidId(messageId) && isVerified() && isParentMember();
+        allow delete: if isValidThreadId(threadId) && isValidId(messageId) && isSignedIn() && isParentMember();
       }
     }
 
@@ -385,7 +385,7 @@ service cloud.firestore {
       allow get: if isValidId(requestId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isValidId(requestId)
-        && isVerified()
+        && isSignedIn()
         && isValidDeletionRequest(incoming(), requestId)
         && incoming().userId == request.auth.uid
         && incoming().status == 'pending'
@@ -411,7 +411,7 @@ service cloud.firestore {
       allow get: if isValidId(logId) && ((isSignedIn() && existing().actorId == request.auth.uid) || isAdmin());
       allow list: if isAdmin() || (isSignedIn() && resource.data.actorId == request.auth.uid);
       allow create: if isValidId(logId)
-        && isVerified()
+        && isSignedIn()
         && isValidAuditLog(incoming(), logId)
         && incoming().actorId == request.auth.uid
         && incoming().createdAt == request.time;
