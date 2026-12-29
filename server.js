@@ -118,8 +118,19 @@ app.get("/api/oxford", async (req, res) => {
   }
 });
 
+app.get("/api/auth/health", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  return res.status(200).json({
+    ok: true,
+    host: req.hostname || "",
+    modes: ["google", "email_cloud", "email_portable", "guest"],
+    adminRestricted: true,
+  });
+});
+
 const indexHtmlPath = path.join(__dirname, "index.html");
 const securityModulePath = path.join(__dirname, "aevlys-security.js");
+const scienceModulePath = path.join(__dirname, "aevlys-science.js");
 const gestureModulePath = path.join(__dirname, "aevlys-gesture.js");
 const firebaseConfigPath = path.join(__dirname, "firebase-applet-config.json");
 
@@ -137,6 +148,12 @@ app.get("/aevlys-security.js", (_req, res) => {
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(securityModulePath);
+});
+
+app.get("/aevlys-science.js", (_req, res) => {
+  res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(scienceModulePath);
 });
 
 app.get("/aevlys-gesture.js", (_req, res) => {

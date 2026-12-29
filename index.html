@@ -387,6 +387,63 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
 .vg-transcript-box{max-height:170px;overflow:auto;padding:.75rem .9rem;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.28);font-size:.88rem;line-height:1.58;color:var(--dim)}
 .vg-filler-mark{background:rgba(255,107,134,.2);color:#ffc2cf;border-radius:4px;padding:0 3px;font-weight:600}
 .vg-domain-helper{margin-top:.55rem;padding:.7rem .85rem;border-radius:12px;border:1px solid rgba(67,217,255,.32);background:rgba(67,217,255,.06);font-size:.8rem;color:#c9f1ff;display:flex;align-items:center;justify-content:space-between;gap:.65rem;flex-wrap:wrap}
+.vg-countdown{position:absolute;inset:0;z-index:6;display:grid;place-items:center;background:rgba(4,9,11,.62);backdrop-filter:blur(6px);pointer-events:none}
+.vg-countdown span{font-family:var(--font-display);font-size:clamp(4rem,10vw,7rem);font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 40px rgba(51,243,164,.5);animation:vgCountPop .7s ease}
+@keyframes vgCountPop{0%{transform:scale(1.38);opacity:.2}100%{transform:scale(1);opacity:1}}
+.vg-jarvis-card{position:relative;border-radius:22px;border:1px solid rgba(67,217,255,.42);background:radial-gradient(650px 260px at 8% -10%,rgba(67,217,255,.16),transparent 65%),radial-gradient(500px 240px at 95% 110%,rgba(51,243,164,.12),transparent 65%),var(--surface);padding:clamp(18px,3vw,28px);box-shadow:0 28px 80px -40px rgba(67,217,255,.45)}
+.vg-jarvis-orb{width:54px;height:54px;border-radius:50%;flex:none;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#43d9ff,#0c313b 62%,#061317);border:2px solid rgba(67,217,255,.72);box-shadow:0 0 24px rgba(67,217,255,.4),inset 0 0 12px rgba(51,243,164,.45);position:relative}
+.vg-jarvis-orb::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:1px solid rgba(51,243,164,.35);opacity:0}
+.vg-jarvis-orb[data-speaking="true"]{animation:vgOrbBeat .85s infinite ease-in-out}
+.vg-jarvis-orb[data-speaking="true"]::after{opacity:1;animation:vgOrbRing 1.2s infinite ease-out}
+@keyframes vgOrbBeat{0%,100%{transform:scale(1);box-shadow:0 0 24px rgba(67,217,255,.48)}50%{transform:scale(1.07);box-shadow:0 0 38px rgba(51,243,164,.75)}}
+@keyframes vgOrbRing{0%{transform:scale(.95);opacity:.8}100%{transform:scale(1.42);opacity:0}}
+.vg-jarvis-grid{display:grid;gap:.85rem;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-top:1rem}
+.vg-jarvis-pane{padding:.9rem 1rem;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.025)}
+.vg-jarvis-pane h4{margin:0 0 .45rem;font-family:var(--font-mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.1em;display:flex;align-items:center;gap:.45rem}
+.vg-jarvis-pane.summary h4{color:var(--cy)}
+.vg-jarvis-pane.best{border-color:rgba(51,243,164,.38);background:rgba(51,243,164,.05)}
+.vg-jarvis-pane.best h4{color:var(--em)}
+.vg-jarvis-pane.good h4{color:#79f7c4}
+.vg-jarvis-pane.improve{border-color:rgba(255,200,87,.35);background:rgba(255,200,87,.04)}
+.vg-jarvis-pane.improve h4{color:var(--amber)}
+.vg-jarvis-pane p,.vg-jarvis-pane li{font-size:.87rem;line-height:1.5;color:var(--text)}
+.vg-jarvis-pane ul{margin:0;padding-left:1.05rem;display:grid;gap:.32rem;list-style:disc}
+.vg-ai-pill{display:inline-flex;align-items:center;gap:.38rem;padding:.28rem .68rem;border-radius:999px;background:rgba(5,9,11,.82);border:1px solid rgba(67,217,255,.52);font:500 .69rem var(--font-mono);color:var(--cy)}
+.vg-ai-pill[data-engine="ai"]{border-color:rgba(51,243,164,.68);color:var(--em)}
+.vg-color-crisp{filter:contrast(1.1) saturate(1.1) brightness(1.04)}
+.vg-color-warm{filter:sepia(.12) saturate(1.12) brightness(1.06) contrast(1.04)}
+.vg-color-teal{filter:contrast(1.14) saturate(1.16) brightness(1.02) hue-rotate(-6deg)}
+.vg-color-mono{filter:contrast(1.22) saturate(.78) brightness(1.04)}
+.vg-stage[data-capture-mode="wireframe"] .vg-video{filter:brightness(.14) contrast(1.6) saturate(.15)!important}
+.vg-stage[data-capture-mode="wireframe"]{background:radial-gradient(circle at 50% 45%,rgba(12,48,58,.42),#020608 78%)}
+.vg-stage[data-capture-mode="clean"] .vg-video{filter:contrast(1.03) saturate(1.04)}
+.vg-stage[data-capture-mode="cinema"]::after{content:none}
+.vg-letterbox{position:absolute;left:0;right:0;background:#010304;z-index:3;pointer-events:none;height:0;transition:height .28s cubic-bezier(.22,1,.36,1)}
+.vg-letterbox.top{top:0;border-bottom:1px solid rgba(67,217,255,.22)}
+.vg-letterbox.bot{bottom:0;border-top:1px solid rgba(67,217,255,.22)}
+.vg-stage[data-aspect="239"] .vg-letterbox{height:12.5%}
+.vg-stage[data-aspect="11"] .vg-letterbox{height:0}
+.vg-letterbox-side{position:absolute;top:0;bottom:0;background:#010304;z-index:3;pointer-events:none;width:0;transition:width .28s cubic-bezier(.22,1,.36,1)}
+.vg-letterbox-side.left{left:0;border-right:1px solid rgba(67,217,255,.22)}
+.vg-letterbox-side.right{right:0;border-left:1px solid rgba(67,217,255,.22)}
+.vg-stage[data-aspect="11"] .vg-letterbox-side{width:21.8%}
+.vg-sensor-strip{position:absolute;right:12px;bottom:12px;z-index:4;display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;pointer-events:none;padding:.24rem .62rem;border-radius:8px;background:rgba(4,9,12,.8);backdrop-filter:blur(8px);border:1px solid rgba(67,217,255,.28);font:500 .66rem var(--font-mono);color:rgba(202,240,255,.9);letter-spacing:.04em}
+.vg-sensor-strip b{color:var(--em);font-weight:600}
+.vg-mode-bar{display:flex;align-items:center;justify-content:space-between;gap:.65rem;flex-wrap:wrap;margin-top:.7rem;padding:.45rem .65rem;border-radius:12px;border:1px solid var(--line);background:rgba(6,13,16,.78)}
+.vg-mode-seg{display:flex;flex-wrap:wrap;gap:.35rem}
+.vg-mode-btn{height:28px;padding:0 .68rem;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.025);color:var(--dim);font:500 .69rem var(--font-mono);letter-spacing:.03em;cursor:pointer;transition:all .16s ease}
+.vg-mode-btn:hover{border-color:rgba(67,217,255,.45);color:var(--text)}
+.vg-mode-btn[aria-pressed="true"]{background:linear-gradient(120deg,rgba(51,243,164,.16),rgba(67,217,255,.16));border-color:rgba(51,243,164,.62);color:var(--em)}
+.vg-heatmap-canvas{display:block;width:100%;height:170px;border-radius:12px;border:1px solid var(--line);background:radial-gradient(circle at 50% 45%,rgba(12,32,38,.7),#03080b 85%)}
+.vg-verdict-banner{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:1.1rem 1.25rem;border-radius:18px;border:1px solid rgba(51,243,164,.42);background:linear-gradient(135deg,rgba(51,243,164,.1),rgba(67,217,255,.06));margin-top:1rem}
+.vg-verdict-banner[data-tone="mid"]{border-color:rgba(255,200,87,.5);background:linear-gradient(135deg,rgba(255,200,87,.1),rgba(67,217,255,.04))}
+.vg-verdict-banner[data-tone="low"]{border-color:rgba(255,107,134,.52);background:linear-gradient(135deg,rgba(255,107,134,.11),rgba(67,217,255,.03))}
+.vg-gate-grid{display:grid;gap:.55rem;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:.85rem}
+.vg-gate-pill{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.58rem .78rem;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.025);font-size:.8rem}
+.vg-gate-pill[data-pass="true"]{border-color:rgba(51,243,164,.4);background:rgba(51,243,164,.055)}
+.vg-gate-pill[data-pass="false"]{border-color:rgba(255,107,134,.38);background:rgba(255,107,134,.05)}
+.vg-gate-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--rose)}
+.vg-gate-pill[data-pass="true"] .vg-gate-dot{background:var(--em);box-shadow:0 0 8px rgba(51,243,164,.65)}
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -449,12 +506,15 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
       <div class="grid gap-4 md:grid-cols-2 mt-5">
         <article class="portal-card user">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="portal-badge">OPEN TO EVERYONE</span>
-            <span class="meta-note">Any Email ID · Anywhere</span>
+            <span class="portal-badge">WORKS IN ANY APP &amp; DOMAIN</span>
+            <span class="meta-note">Web · Mobile · WebView · Static</span>
           </div>
           <div>
             <h2 class="display" style="font-size:clamp(1.5rem,3vw,2.05rem)">User Sign In</h2>
-            <p class="lede mt-2" style="font-size:.94rem">Sign in effortlessly with <b>Google</b>, <b>any Email ID</b>, or jump straight into instant practice without an account.</p>
+            <p class="lede mt-2" style="font-size:.94rem">Sign in anywhere this app is deployed — with <b>Google</b>, <b>any Email ID</b> (auto-switches to encrypted device login if a domain isn’t authorized yet), or instant <b>Guest Practice</b>.</p>
+          </div>
+          <div class="vg-domain-helper" id="login-webview-notice" style="margin-top:0" hidden>
+            <span>In-app browser detected — popups may be blocked. <b>Email Sign-In</b> or <b>Continue as Guest</b> works instantly right here.</span>
           </div>
           <button type="button" class="btn btn-primary btn-lg w-full" id="portal-user-signin">Continue with Google</button>
           <div class="auth-divider">or sign in with any email</div>
@@ -1061,10 +1121,11 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
       <div id="user-dash-gate" class="card card-hero card-pad text-center">
         <p class="eyebrow">User Access · 3-Layer Privacy</p>
         <h1 id="user-dash-title" data-focus class="display h2-size mt-3">Your Voice. Your Data. <span class="grad-text">Your Control.</span></h1>
-        <p class="lede mt-3 max-w-[38rem] mx-auto">Sign in with Google to unlock your encrypted pitch vault (AES-256-GCM), WhatsApp-style end-to-end encrypted chat (ECDH P-256), granular consent toggles, JSON data export, and GDPR deletion controls.</p>
+        <p class="lede mt-3 max-w-[40rem] mx-auto" id="user-gate-desc">Sign in with Google to unlock your cloud-synced encrypted pitch vault (AES-256-GCM) and WhatsApp-style end-to-end encrypted chat — or practice immediately using your portable device account.</p>
         <div class="flex justify-center gap-3 mt-6 flex-wrap">
-          <button type="button" class="btn btn-primary btn-lg" id="user-gate-signin">Sign in with Google</button>
-          <button type="button" class="btn btn-ghost btn-lg" data-nav-view="home">Back to Voice DNA Studio</button>
+          <button type="button" class="btn btn-primary btn-lg" id="user-gate-signin">Sign in with Google Cloud</button>
+          <button type="button" class="btn btn-ghost btn-lg" data-nav-view="gesture-studio">Video &amp; Voice Studio</button>
+          <button type="button" class="btn btn-ghost btn-lg" data-nav-view="home">Voice DNA Studio</button>
         </div>
       </div>
 
@@ -1395,25 +1456,32 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
       <!-- Zoom / Google Meet Stage + Live Telemetry -->
       <div class="grid gap-4 lg:grid-cols-[1.42fr_.58fr] mt-4">
         <div class="card card-pad">
-          <div class="vg-stage" id="vg-stage" data-light="none" data-softblur="off">
+          <div class="vg-stage" id="vg-stage" data-light="none" data-softblur="off" data-capture-mode="clean" data-aspect="169">
             <video id="vg-video-live" class="vg-video is-mirrored" playsinline muted></video>
             <div class="vg-focus-vignette" aria-hidden="true"></div>
+            <div class="vg-letterbox top" aria-hidden="true"></div>
+            <div class="vg-letterbox bot" aria-hidden="true"></div>
+            <div class="vg-letterbox-side left" aria-hidden="true"></div>
+            <div class="vg-letterbox-side right" aria-hidden="true"></div>
             <div class="vg-cam-off" id="vg-cam-off-card">
               <div>
                 <div class="vg-avatar-ring" id="vg-avatar-initials">AI</div>
-                <b style="font-size:1.02rem;color:var(--text)" id="vg-cam-off-title">Camera Ready — Join Studio Preview</b>
-                <p class="meta-note mt-1" id="vg-cam-off-sub">Turn on camera &amp; mic below for Zoom/Meet-grade HD video, live captions &amp; gesture tracking.</p>
+                <b style="font-size:1.02rem;color:var(--text)" id="vg-cam-off-title">Clean Cinema Studio Ready</b>
+                <p class="meta-note mt-1" id="vg-cam-off-sub">Enable camera &amp; mic for crystal-clear Full HD, movie-smooth recording with silent background posture, gaze, gesture &amp; voice analysis.</p>
               </div>
             </div>
             <canvas id="vg-overlay" class="vg-overlay" aria-hidden="true"></canvas>
+            <div class="vg-countdown" id="vg-countdown" hidden><span id="vg-countdown-num">3</span></div>
 
             <div class="vg-hud">
               <div class="vg-hud-group">
                 <span class="vg-status-pill" id="vg-live-status" data-tone="ready">Ready — Enable Camera &amp; Mic</span>
-                <span class="vg-status-pill" id="vg-quality-badge" data-tone="neutral">HD 720p · 30fps</span>
+                <span class="vg-ai-pill" id="vg-ai-badge" data-engine="cv">CV Tracking Ready</span>
+                <span class="vg-status-pill" id="vg-quality-badge" data-tone="neutral">FHD 1080p · 30fps</span>
               </div>
               <div class="vg-hud-group">
-                <span class="vg-status-pill" id="vg-rec-badge" data-tone="live" hidden><span class="vg-rec-dot"></span>REC</span>
+                <span class="vg-status-pill" id="vg-rec-badge" data-tone="live" hidden><span class="vg-rec-dot"></span><span id="vg-rec-label">REC</span></span>
+                <span class="vg-status-pill mono" id="vg-live-score-pill" data-tone="neutral">Score —</span>
                 <span class="vg-status-pill mono" id="vg-timer-readout">0:00 / 1:00</span>
                 <span class="vg-status-pill" data-tone="neutral">LOCAL · ZERO UPLOAD</span>
               </div>
@@ -1423,8 +1491,30 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
               <span class="vg-name-tag"><span class="mic-dot" id="vg-nametag-mic-dot"></span><span id="vg-nametag-label">You · Mic Ready</span></span>
             </div>
 
+            <div class="vg-sensor-strip" id="vg-sensor-strip" aria-live="off" hidden>
+              <span>LENS <b id="vg-hud-lens">24mm</b></span>
+              <span>·</span>
+              <span>FPS <b id="vg-hud-fps">—</b></span>
+              <span>·</span>
+              <span>YAW <b id="vg-hud-yaw">0°</b></span>
+              <span>·</span>
+              <span>SYNC <b id="vg-hud-sync">—</b></span>
+            </div>
+
             <div class="vg-captions" id="vg-captions-wrap" hidden>
               <div class="vg-caption-line" id="vg-caption-text">Listening for speech…</div>
+            </div>
+          </div>
+
+          <!-- Capture Mode Switcher Bar -->
+          <div class="vg-mode-bar" role="group" aria-label="Motion capture camera modes">
+            <span class="label" style="font-size:.66rem;letter-spacing:.1em">CAPTURE RIG</span>
+            <div class="vg-mode-seg" id="vg-capture-mode-seg">
+              <button type="button" class="vg-mode-btn" data-mode="clean" aria-pressed="true">Clean Cinema</button>
+              <button type="button" class="vg-mode-btn" data-mode="cinema" aria-pressed="false">Telemetry Overlay</button>
+              <button type="button" class="vg-mode-btn" data-mode="studio" aria-pressed="false">Standard Studio</button>
+              <button type="button" class="vg-mode-btn" data-mode="wireframe" aria-pressed="false">Depth Wireframe</button>
+              <button type="button" class="vg-mode-btn" data-mode="heatmap" aria-pressed="false">Heat &amp; Trails</button>
             </div>
           </div>
 
@@ -1437,7 +1527,7 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
             </div>
             <div class="flex items-center gap-3 flex-wrap">
               <label class="meta-note flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" id="vg-show-overlay" checked style="accent-color:#33f3a4">
+                <input type="checkbox" id="vg-show-overlay" style="accent-color:#33f3a4">
                 Motion &amp; posture overlay
               </label>
               <label class="meta-note flex items-center gap-1.5 cursor-pointer">
@@ -1477,7 +1567,10 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
 
             <div class="vg-dock-cluster" id="vg-studio-controls">
               <button type="button" class="vg-dock-btn is-rec" id="vg-start-btn">Start Pitch</button>
+              <button type="button" class="vg-dock-btn" id="vg-pause-btn" disabled>Pause</button>
               <button type="button" class="vg-dock-btn" id="vg-stop-btn" disabled>Stop &amp; Analyze</button>
+              <button type="button" class="vg-dock-btn" id="vg-snapshot-btn" title="Capture frame snapshot PNG">Snap</button>
+              <button type="button" class="vg-dock-btn" id="vg-pip-btn" title="Pop out floating video preview">PiP</button>
               <label class="vg-dock-btn vg-upload-label">
                 Upload
                 <input type="file" id="vg-upload-input" accept="video/*" hidden>
@@ -1500,9 +1593,9 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
               <div>
                 <label class="label" for="vg-quality-select">Video Resolution &amp; Frame Rate</label>
                 <select class="field mt-1.5" id="vg-quality-select" style="width:100%">
-                  <option value="720p30" selected>HD 720p · 30 fps (Balanced)</option>
-                  <option value="1080p30">Full HD 1080p · 30 fps (Sharp)</option>
-                  <option value="720p60">HD 720p · 60 fps (High-Motion Capture)</option>
+                  <option value="1080p30" selected>Full HD 1080p · 30 fps (Cinema Clear)</option>
+                  <option value="720p60">HD 720p · 60 fps (Ultra-Smooth Motion)</option>
+                  <option value="720p30">HD 720p · 30 fps (Balanced)</option>
                   <option value="480p30">Smooth 480p · 30 fps (Low Bandwidth)</option>
                 </select>
               </div>
@@ -1517,11 +1610,45 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
                   <option value="en-ZA">English (South Africa)</option>
                 </select>
               </div>
+              <div>
+                <label class="label" for="vg-zoom-select">Digital Studio Framing / Zoom</label>
+                <select class="field mt-1.5" id="vg-zoom-select" style="width:100%">
+                  <option value="1">1.0× Wide (Full Gestures)</option>
+                  <option value="1.15">1.15× Medium Shot</option>
+                  <option value="1.3">1.3× Executive Framing</option>
+                  <option value="1.5">1.5× Close-Up</option>
+                </select>
+              </div>
+              <div>
+                <label class="label" for="vg-color-select">Camera Color Grade</label>
+                <select class="field mt-1.5" id="vg-color-select" style="width:100%">
+                  <option value="natural">Natural Camera</option>
+                  <option value="crisp">Studio Crisp</option>
+                  <option value="warm">Warm Executive</option>
+                  <option value="teal">Anamorphic Cinema Teal</option>
+                  <option value="mono">High-Contrast Cinema</option>
+                </select>
+              </div>
+              <div>
+                <label class="label" for="vg-aspect-select">Cinema Frame Mask</label>
+                <select class="field mt-1.5" id="vg-aspect-select" style="width:100%">
+                  <option value="169" selected>16:9 Full Sensor</option>
+                  <option value="239">2.39:1 Anamorphic Wide</option>
+                  <option value="11">1:1 Social Square</option>
+                </select>
+              </div>
             </div>
-            <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 pt-1">
+            <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 pt-1">
               <label class="sec-toggle"><span><b>Mirror Camera</b></span><input type="checkbox" id="vg-opt-mirror" checked></label>
+              <label class="sec-toggle"><span><b>Auto-Track Gimbal</b></span><input type="checkbox" id="vg-opt-autotrack" checked></label>
+              <label class="sec-toggle"><span><b>Motion Trails</b></span><input type="checkbox" id="vg-opt-trails"></label>
+              <label class="sec-toggle"><span><b>Face Gaze Mesh</b></span><input type="checkbox" id="vg-opt-face"></label>
+              <label class="sec-toggle"><span><b>Gesture Heatmap</b></span><input type="checkbox" id="vg-opt-heatmap"></label>
+              <label class="sec-toggle"><span><b>Speech-Sync Pulse</b></span><input type="checkbox" id="vg-opt-syncpulse"></label>
               <label class="sec-toggle"><span><b>Studio Light Boost</b></span><input type="checkbox" id="vg-opt-enhance"></label>
               <label class="sec-toggle"><span><b>Background Soft Blur</b></span><input type="checkbox" id="vg-opt-blur"></label>
+              <label class="sec-toggle"><span><b>3s Countdown</b></span><input type="checkbox" id="vg-opt-countdown" checked></label>
+              <label class="sec-toggle"><span><b>AI Skeleton Engine</b></span><input type="checkbox" id="vg-opt-ai" checked></label>
               <label class="sec-toggle"><span><b>Noise Suppression</b></span><input type="checkbox" id="vg-opt-ns" checked></label>
               <label class="sec-toggle"><span><b>Echo Cancellation</b></span><input type="checkbox" id="vg-opt-aec" checked></label>
               <label class="sec-toggle"><span><b>Auto Gain Control</b></span><input type="checkbox" id="vg-opt-agc" checked></label>
@@ -1549,6 +1676,18 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
               <p class="metric-note mt-2" id="vg-drill-feedback"></p>
             </div>
             <div class="grid gap-3 sm:grid-cols-2 mt-4" id="vg-drill-grid"></div>
+
+            <!-- Last Section: Pitch Subpart Timed Practice Drills (1:00 / 3:00 / 5:00) -->
+            <div class="mt-5 pt-4" style="border-top:1px solid var(--line)" id="vg-subpart-section">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h3 class="card-title">Pitch Subpart Drills</h3>
+                  <p class="metric-note mt-1" id="vg-subpart-summary">Divide your pitch into timed slots starting with Power Opener — select any part to practice it live.</p>
+                </div>
+                <div class="seg" id="vg-subpart-level-seg" role="group" aria-label="Choose pitch blueprint for subpart drills"></div>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-2 mt-3" id="vg-subpart-grid"></div>
+            </div>
           </div>
         </div>
 
@@ -1563,10 +1702,20 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
             <div class="vg-telemetry-grid mt-3">
               <div class="vg-tele-tile"><small>Live WPM</small><b id="vg-live-wpm">—</b></div>
               <div class="vg-tele-tile"><small>Fillers</small><b id="vg-live-fillers">0</b></div>
+              <div class="vg-tele-tile"><small>Speech-Sync</small><b id="vg-live-sync">—</b></div>
+              <div class="vg-tele-tile"><small>Hand Velocity</small><b id="vg-live-vel">0.0</b></div>
               <div class="vg-tele-tile"><small>Shoulder Tilt</small><b id="vg-live-tilt">0°</b></div>
+              <div class="vg-tele-tile"><small>Spine Angle</small><b id="vg-live-spine">—</b></div>
+              <div class="vg-tele-tile"><small>Head Yaw</small><b id="vg-live-yaw">0°</b></div>
+              <div class="vg-tele-tile"><small>Eye Contact</small><b id="vg-live-eye">—</b></div>
               <div class="vg-tele-tile"><small>Hand Balance</small><b id="vg-live-balance">—</b></div>
               <div class="vg-tele-tile"><small>Light Level</small><b id="vg-live-light">—</b></div>
               <div class="vg-tele-tile"><small>Voice Active</small><b id="vg-live-voicepct">—</b></div>
+              <div class="vg-tele-tile"><small>Capture FPS</small><b id="vg-live-fps">—</b></div>
+              <div class="vg-tele-tile"><small>Vocal Pitch F0</small><b id="vg-live-f0">— Hz</b></div>
+              <div class="vg-tele-tile"><small>Forward Head</small><b id="vg-live-fwdhead">—</b></div>
+              <div class="vg-tele-tile"><small>Arm Openness</small><b id="vg-live-open">—</b></div>
+              <div class="vg-tele-tile"><small>Hand Gesture</small><b id="vg-live-gesture" style="font-size:.78rem">Ready</b></div>
             </div>
           </div>
 
@@ -1579,8 +1728,99 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
         </div>
       </div>
 
-      <!-- Analysis Report Panel (Video + Voice DNA Combined) -->
+      <!-- Analysis Report Panel (Jarvis Debrief + Video + Voice DNA Combined) -->
       <div id="vg-report-panel" class="mt-4" hidden>
+        <!-- JARVIS Spoken & Written Gesture Coach Debrief -->
+        <div class="vg-jarvis-card mb-4" id="vg-jarvis-card">
+          <div class="flex items-start justify-between gap-4 flex-wrap">
+            <div class="flex items-center gap-3.5">
+              <div class="vg-jarvis-orb" id="vg-jarvis-orb" data-speaking="false" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e8f4f0" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
+              </div>
+              <div>
+                <p class="eyebrow" style="color:var(--cy)">Jarvis · On-Device Spoken &amp; Written Gesture Coach</p>
+                <h2 class="display" style="font-size:clamp(1.35rem,2.6vw,1.9rem);margin-top:.15rem">Post-Recording Executive Briefing</h2>
+                <p class="meta-note mt-1" id="vg-jarvis-status">Ready to speak your full posture, gesture &amp; voice analysis aloud.</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" class="btn btn-primary btn-sm" id="vg-jarvis-speak-btn">Speak Briefing</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="vg-jarvis-stop-btn" disabled>Stop Voice</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="vg-jarvis-copy-btn">Copy Written Report</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 mt-3 pt-3" style="border-top:1px solid var(--line)">
+            <label class="meta-note flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" id="vg-jarvis-autospeak" checked style="accent-color:#43d9ff">
+              Auto-speak after every recording
+            </label>
+            <select class="field" id="vg-jarvis-voice" style="padding:.35rem .6rem;font-size:.78rem;max-width:220px" aria-label="Jarvis voice selector">
+              <option value="">Default Coach Voice</option>
+            </select>
+            <select class="field" id="vg-jarvis-rate" style="padding:.35rem .6rem;font-size:.78rem" aria-label="Jarvis speech speed">
+              <option value="0.95">Speed 0.95×</option>
+              <option value="1.05" selected>Speed 1.05×</option>
+              <option value="1.15">Speed 1.15×</option>
+              <option value="1.25">Speed 1.25×</option>
+            </select>
+          </div>
+
+          <div class="vg-jarvis-grid">
+            <div class="vg-jarvis-pane summary">
+              <h4>1 · Analyzed Video Gesture</h4>
+              <p id="vg-jarvis-summary"></p>
+            </div>
+            <div class="vg-jarvis-pane best">
+              <h4>2 · What’s the Best (#1 Strength)</h4>
+              <p id="vg-jarvis-best"></p>
+            </div>
+            <div class="vg-jarvis-pane good">
+              <h4>3 · What’s Good</h4>
+              <ul id="vg-jarvis-good"></ul>
+            </div>
+            <div class="vg-jarvis-pane improve">
+              <h4>4 · What Needs Improvement</h4>
+              <ul id="vg-jarvis-improve"></ul>
+            </div>
+            <div class="vg-jarvis-pane best" style="grid-column:1/-1">
+              <h4>5 · Is Pitcher Ready to Pitch? · Speaking Method Upgrade</h4>
+              <p id="vg-jarvis-verdict-line" style="font-weight:600;margin-bottom:.4rem"></p>
+              <ul id="vg-jarvis-method"></ul>
+            </div>
+          </div>
+
+          <!-- Real Multi-Modal Ready-to-Pitch Verdict Banner + 6-Gate Investor Checklist -->
+          <div class="vg-verdict-banner" id="vg-verdict-banner" data-tone="good">
+            <div>
+              <span class="label" style="color:var(--cy)">Pitch Readiness Gate · Biomechanical + Prosody Evidence Fusion</span>
+              <div class="flex items-center gap-3 flex-wrap mt-1">
+                <strong class="display" style="font-size:clamp(1.3rem,2.4vw,1.8rem)" id="vg-verdict-status">ANALYZING…</strong>
+                <span class="badge good mono" id="vg-verdict-gates">0/6 Gates Passed</span>
+              </div>
+              <p class="metric-note mt-1" id="vg-verdict-headline"></p>
+            </div>
+            <div class="text-right">
+              <span class="label">Confidence Index</span>
+              <div class="display grad-text" style="font-size:2.3rem;line-height:1" id="vg-confidence-num">—</div>
+            </div>
+          </div>
+
+          <div class="vg-gate-grid" id="vg-gate-grid"></div>
+
+          <!-- Real Research-Grade Acoustic & Biomechanical Science Strip -->
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mt-4">
+            <div class="vg-tele-tile"><small>Mean Pitch / Range</small><b id="vg-sci-f0">—</b></div>
+            <div class="vg-tele-tile"><small>Intonation Status</small><b id="vg-sci-intonation" style="font-size:.82rem">—</b></div>
+            <div class="vg-tele-tile"><small>Forward-Head Angle</small><b id="vg-sci-fwdhead">—</b></div>
+            <div class="vg-tele-tile"><small>Arm Openness</small><b id="vg-sci-openness">—</b></div>
+            <div class="vg-tele-tile"><small>Min-Jerk Fluency</small><b id="vg-sci-fluency">—</b></div>
+            <div class="vg-tele-tile"><small>Blink Rate (EAR)</small><b id="vg-sci-blinks">—</b></div>
+            <div class="vg-tele-tile"><small>Facial Warmth (AU12)</small><b id="vg-sci-warmth">—</b></div>
+            <div class="vg-tele-tile"><small>Top Hand Gesture</small><b id="vg-sci-gesture" style="font-size:.82rem">—</b></div>
+          </div>
+        </div>
+
         <div class="card card-hero card-pad">
           <div class="flex items-center justify-between gap-4 flex-wrap">
             <div>
@@ -1637,6 +1877,23 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
               <span class="meta-note">Emerald: optimal · Cyan: voice pulse · Amber: watch · Rose: flaw · Slate: still</span>
             </div>
             <canvas id="vg-timeline-canvas" class="vg-timeline"></canvas>
+          </div>
+
+          <!-- Spatial Gesture Trajectory & Heatmap Mini-Map -->
+          <div class="mt-5 grid gap-4 md:grid-cols-[1.2fr_.8fr] items-center">
+            <div>
+              <div class="flex justify-between items-center gap-2 flex-wrap mb-2">
+                <span class="label">3D Motion-Capture Gesture Heatmap &amp; Trajectory</span>
+                <span class="meta-note">Power box vs. actual hand arc</span>
+              </div>
+              <canvas id="vg-heatmap-canvas" class="vg-heatmap-canvas"></canvas>
+            </div>
+            <div class="vg-telemetry-grid">
+              <div class="vg-tele-tile"><small>Speech-Gesture Sync</small><b id="vg-rep-sync">—</b></div>
+              <div class="vg-tele-tile"><small>Emphasis Beats</small><b id="vg-rep-beats">0</b></div>
+              <div class="vg-tele-tile"><small>Dominant Zone</small><b id="vg-rep-zone">—</b></div>
+              <div class="vg-tele-tile"><small>Lens Gaze Lock</small><b id="vg-rep-gaze">—</b></div>
+            </div>
           </div>
 
           <video id="vg-playback" controls playsinline class="w-full mt-4" style="border-radius:14px;border:1px solid var(--line);max-height:420px;background:#000" hidden></video>
@@ -3842,6 +4099,7 @@ function analyze(input) {
 </script>
 
 <script type="module" src="/aevlys-security.js"></script>
+<script defer src="/aevlys-science.js"></script>
 <script defer src="/aevlys-gesture.js"></script>
 </body>
 </html>

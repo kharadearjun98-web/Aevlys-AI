@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
@@ -56,6 +58,7 @@ const state = {
   auth: null,
   firebaseConfig: null,
   user: null,
+  localAccount: null,
   guestMode: false,
   isAdmin: false,
   userStatus: "active",
@@ -757,7 +760,8 @@ function renderAuthHeader() {
   const adminContent = $("#admin-dash-content");
 
   const signedIn = Boolean(state.user);
-  const hasAccess = signedIn || state.guestMode;
+  const deviceUser = !signedIn ? state.localAccount : null;
+  const hasAccess = signedIn || Boolean(deviceUser) || state.guestMode;
 
   if (signInBtn) signInBtn.hidden = hasAccess;
   if (accountChip) accountChip.hidden = !hasAccess;
@@ -766,6 +770,12 @@ function renderAuthHeader() {
       state.user.displayName || state.user.email?.split("@")[0],
       28,
       "Account"
+    );
+  } else if (userNameEl && deviceUser) {
+    userNameEl.textContent = clampText(
+      deviceUser.displayName || deviceUser.email?.split("@")[0],
+      28,
+      "User"
     );
   } else if (userNameEl && state.guestMode) {
     userNameEl.textContent = "Guest Practice";
@@ -777,6 +787,9 @@ function renderAuthHeader() {
     } else if (signedIn) {
       roleBadge.textContent = "USER";
       roleBadge.dataset.role = "user";
+    } else if (deviceUser) {
+      roleBadge.textContent = "USER · DEVICE";
+      roleBadge.dataset.role = "user";
     } else {
       roleBadge.textContent = "GUEST";
       roleBadge.dataset.role = "guest";
@@ -784,9 +797,16 @@ function renderAuthHeader() {
   }
   const signOutBtn = $("#auth-signout-btn");
   if (signOutBtn) {
-    signOutBtn.textContent = signedIn ? "Sign out" : "Sign in";
+    signOutBtn.textContent = signedIn || deviceUser ? "Sign out" : "Sign in";
   }
   if (adminNavBtn) adminNavBtn.hidden = !(signedIn && state.isAdmin);
+
+  const userGateDesc = $("#user-gate-desc");
+  if (userGateDesc) {
+    userGateDesc.textContent = deviceUser
+      ? `Signed in locally as ${deviceUser.email} (PBKDF2 encrypted on this device). Both studios are unlocked right now — connect Google Cloud anytime for cross-device encrypted vault & E2E chat.`
+      : "Sign in with Google for cloud-synced encrypted vaults and E2E chats — or practice immediately using your portable device account.";
+  }
 
   if (userGate) userGate.hidden = signedIn;
   if (userContent) userContent.hidden = !signedIn;
@@ -1494,16 +1514,22 @@ function setPortalAuthMode(mode) {
   document.body.dataset.auth = mode; // "out" | "user" | "admin"
 }
 
+function hasUserAccess() {
+  return Boolean(state.user || state.localAccount || state.guestMode);
+}
+
 function switchView(view) {
   let target = view;
-  const guestAllowed = new Set(["home", "arena", "results", "gesture-studio", "user-dashboard", "login"]);
+  const localAllowed = new Set(["home", "arena", "results", "gesture-studio", "user-dashboard", "login"]);
 
-  if (!state.user && !state.guestMode) {
+  if (!hasUserAccess()) {
     target = "login";
-  } else if (!state.user && state.guestMode) {
-    if (!guestAllowed.has(target)) {
-      target = "home";
-      showPrivacyBanner("Admin Dashboard is strictly restricted to verified Admin accounts.", "error");
+  } else if (!state.user && (state.guestMode || state.localAccount)) {
+    if (!localAllowed.has(target)) {
+      target = "user-dashboard";
+      showPrivacyBanner("Admin Dashboard is strictly restricted to the verified owner Admin account.", "error");
+    } else if (target === "login" && state.localAccount && document.body.dataset.auth !== "out") {
+      target = "user-dashboard";
     }
   } else if (target === "admin-dashboard" && !state.isAdmin) {
     target = "user-dashboard";
@@ -1532,8 +1558,10 @@ function switchView(view) {
 }
 
 window.__aevlysGoHome = () => {
-  if (!state.user && !state.guestMode) {
+  if (!hasUserAccess()) {
     switchView("login");
+  } else if (!state.user && state.localAccount) {
+    switchView("user-dashboard");
   } else if (state.guestMode && !state.user) {
     switchView("home");
   } else if (state.isAdmin) {
@@ -1587,17 +1615,188 @@ function explainAuthError(error) {
   return error?.message || code || "Unable to sign in right now.";
 }
 
+/* ---------- Universal Portable Device Auth (PBKDF2-SHA-256 · Never Grants Admin) ---------- */
+const PORTABLE_ACCOUNTS_KEY = "aevlys_portable_accounts_v1";
+const PORTABLE_SESSION_KEY = "aevlys_portable_session_v1";
+
+function isInAppWebView() {
+  const ua = navigator.userAgent || "";
+  return /FBAN|FBAV|Instagram|WhatsApp|LinkedInApp|\bLine\/|MicroMessenger|Twitter|; wv\)|WebView/i.test(ua);
+}
+
+function isStandaloneTopWindow() {
+  try {
+    return window.self === window.top;
+  } catch {
+    return false;
+  }
+}
+
+async function hashPortablePassword(password, saltB64) {
+  if (!window.crypto || !window.crypto.subtle) {
+    throw new Error("Secure browser encryption requires HTTPS or localhost.");
+  }
+  const enc = new TextEncoder();
+  const saltBytes = saltB64
+    ? b64UrlDecode(saltB64)
+    : crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: saltBytes, iterations: 100000, hash: "SHA-256" },
+    keyMaterial,
+    256
+  );
+  return {
+    salt: b64UrlEncode(saltBytes),
+    hash: b64UrlEncode(new Uint8Array(bits)),
+  };
+}
+
+function loadPortableAccounts() {
+  try {
+    const raw = localStorage.getItem(PORTABLE_ACCOUNTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePortableAccounts(map) {
+  try {
+    localStorage.setItem(PORTABLE_ACCOUNTS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function savePortableSession(account) {
+  try {
+    if (!account) localStorage.removeItem(PORTABLE_SESSION_KEY);
+    else localStorage.setItem(PORTABLE_SESSION_KEY, JSON.stringify(account));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadPortableSession() {
+  try {
+    const raw = localStorage.getItem(PORTABLE_SESSION_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed.email === "string" && parsed.role === "user") {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function activatePortableAccount(account, toastMsg) {
+  state.localAccount = {
+    uid: account.uid,
+    email: account.email,
+    displayName: account.displayName,
+    role: "user", // Strictly locked to standard user; never grants Admin
+    mode: "device",
+  };
+  state.guestMode = false;
+  state.isAdmin = false;
+  savePortableSession(state.localAccount);
+  setLoginAlert("");
+  setPortalAuthMode("user");
+  renderAuthHeader();
+  switchView("user-dashboard");
+  if (toastMsg) showPrivacyBanner(toastMsg, "info");
+}
+
+async function handlePortableEmailAuth(mode, email, password, name) {
+  const normEmail = email.toLowerCase();
+  const accounts = loadPortableAccounts();
+  const existing = accounts[normEmail];
+
+  try {
+    if (mode === "signup") {
+      if (existing) {
+        setLoginAlert(
+          "Account already exists",
+          `An account for ${normEmail} is already registered on this device. Switch to the 'Sign In' tab and enter your password.`,
+          false
+        );
+        return false;
+      }
+      const { salt, hash } = await hashPortablePassword(password, null);
+      const record = {
+        uid: safeId("dev"),
+        email: normEmail,
+        displayName: clampText(name || normEmail.split("@")[0], MAX_DISPLAY_NAME, "Speaker"),
+        salt,
+        hash,
+        role: "user",
+        createdAt: new Date().toISOString(),
+      };
+      accounts[normEmail] = record;
+      savePortableAccounts(accounts);
+      activatePortableAccount(
+        record,
+        `Account created for ${record.displayName}! You are signed in and can log out and sign back in anytime with this email & password.`
+      );
+      return true;
+    }
+
+    // Strict Sign-In verification
+    if (!existing) {
+      setLoginAlert(
+        "No account found for this email",
+        `We couldn't find ${normEmail} yet. Click the 'Create Account' tab above to register your account in seconds, then log in anytime.`,
+        false
+      );
+      return false;
+    }
+
+    const check = await hashPortablePassword(password, existing.salt);
+    if (check.hash !== existing.hash) {
+      setLoginAlert(
+        "Incorrect password",
+        `The password entered did not match the account for ${normEmail}. Double-check it or create an account with a different email.`,
+        false
+      );
+      return false;
+    }
+    activatePortableAccount(existing, `Welcome back, ${existing.displayName}! Signed in successfully.`);
+    return true;
+  } catch (err) {
+    setLoginAlert("Security notice", err?.message || "Could not complete encrypted sign-in on this device.", false);
+    return false;
+  }
+}
+
 function enterGuestPractice() {
   state.guestMode = true;
+  state.localAccount = null;
+  savePortableSession(null);
   setLoginAlert("");
   setPortalAuthMode("guest");
   renderAuthHeader();
   switchView("home");
-  showPrivacyBanner("Guest Practice Mode active — Voice DNA & Video Gesture Studios are ready locally. Sign in anytime to sync encrypted data.", "info");
+  showPrivacyBanner("Guest Practice Mode active — Voice DNA & Video & Voice Pitch Studio are ready locally.", "info");
 }
 
 async function handlePortalSignIn(intent) {
-  if (!state.auth) return;
+  if (!state.auth) {
+    if (intent === "user") {
+      setLoginAlert("Cloud sign-in unavailable here", "This host doesn't have Firebase Cloud connected yet — use Email Sign-In right below to create an encrypted device account instantly, or continue as Guest.", false);
+    } else {
+      setLoginAlert("Admin login requires Firebase Cloud", "Admin access is strictly locked to verified owner Google accounts.", false);
+    }
+    return;
+  }
   try {
     sessionStorage.setItem(PORTAL_INTENT_KEY, intent);
   } catch {
@@ -1634,19 +1833,38 @@ async function handlePortalSignIn(intent) {
   try {
     await signInWithPopup(state.auth, provider);
   } catch (error) {
-    if (error?.code !== "auth/popup-closed-by-user") {
+    const code = error?.code || "";
+    // On standalone top-level deployments where popups are blocked, automatically fall back to redirect
+    if (
+      (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") &&
+      isStandaloneTopWindow()
+    ) {
+      try {
+        await signInWithRedirect(state.auth, provider);
+        return;
+      } catch (redirErr) {
+        setLoginAlert("Sign-in notice", explainAuthError(redirErr), false);
+        return;
+      }
+    }
+    if (code !== "auth/popup-closed-by-user") {
       setLoginAlert("Sign-in notice", explainAuthError(error), false);
     }
   }
 }
 
+let isAuthBusy = false;
+
 async function handleEmailAuth(mode) {
-  if (!state.auth) return;
+  if (isAuthBusy) return;
   const email = ($("#email-auth-input")?.value || "").trim();
   const password = $("#email-auth-password")?.value || "";
   const name = ($("#email-auth-name")?.value || "").trim();
-  if (!email) {
-    setLoginAlert("Email required", "Enter your email address to continue.", false);
+  const submitBtn = $("#email-auth-submit");
+  const prevLabel = submitBtn ? submitBtn.textContent : "";
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setLoginAlert("Valid email required", "Enter a valid email address (for example, name@example.com).", false);
     return;
   }
   if (!password || password.length < 6) {
@@ -1660,8 +1878,19 @@ async function handleEmailAuth(mode) {
   }
   setLoginAlert("");
   state.guestMode = false;
+  isAuthBusy = true;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = mode === "signup" ? "Creating account…" : "Signing in…";
+  }
 
   try {
+    // If Firebase isn't configured/reachable on this host (e.g., static deploy), use Portable Device Auth seamlessly
+    if (!state.auth) {
+      await handlePortableEmailAuth(mode, email, password, name);
+      return;
+    }
+
     if (mode === "signup") {
       const cred = await createUserWithEmailAndPassword(state.auth, email, password);
       if (name) {
@@ -1676,17 +1905,46 @@ async function handleEmailAuth(mode) {
       } catch {
         // non-blocking
       }
-      showPrivacyBanner("Account created! You can start practicing right away. Check your inbox to verify your email.", "info");
+      showPrivacyBanner("Account created and signed in! Check your inbox to verify your email for cloud backup.", "info");
     } else {
       await signInWithEmailAndPassword(state.auth, email, password);
     }
   } catch (error) {
+    const code = error?.code || "";
+    // Automatic anywhere-deployment fallback when Firebase Email/Password isn't enabled, domain isn't authorized, or offline
+    if (
+      code === "auth/operation-not-allowed" ||
+      code === "auth/unauthorized-domain" ||
+      code === "auth/network-request-failed" ||
+      code === "auth/web-storage-unsupported" ||
+      code === "auth/internal-error"
+    ) {
+      await handlePortableEmailAuth(mode, email, password, name);
+      return;
+    }
+    // If signing in and no cloud match, check if user registered on this device earlier
+    if (mode === "signin" && (code === "auth/invalid-credential" || code === "auth/user-not-found")) {
+      const localAccounts = loadPortableAccounts();
+      if (localAccounts[email.toLowerCase()]) {
+        await handlePortableEmailAuth("signin", email, password, name);
+        return;
+      }
+    }
     setLoginAlert("Email sign-in notice", explainAuthError(error), false);
+  } finally {
+    isAuthBusy = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = prevLabel || (mode === "signup" ? "Create Free User Account" : "Sign In with Email");
+    }
   }
 }
 
 async function handlePasswordReset() {
-  if (!state.auth) return;
+  if (!state.auth) {
+    setLoginAlert("Reset on device account", "Cloud email reset isn't available on this host. You can sign in with a different email or continue as Guest.", false);
+    return;
+  }
   const email = ($("#email-auth-input")?.value || "").trim();
   if (!email) {
     setLoginAlert("Enter your email first", "Type your email address above, then click 'Forgot password?'.", false);
@@ -1713,6 +1971,8 @@ async function handleSignOut() {
     await signOut(state.auth);
   }
   state.guestMode = false;
+  state.localAccount = null;
+  savePortableSession(null);
   state.isAdmin = false;
   state.user = null;
   state.activePeer = null;
@@ -1763,7 +2023,7 @@ function bindEvents() {
   };
   tabSignIn?.addEventListener("click", () => setEmailMode("signin"));
   tabSignUp?.addEventListener("click", () => setEmailMode("signup"));
-  submitBtn?.addEventListener("click", () => handleEmailAuth(emailMode));
+  // Single submit handler (prevents double-fire race between button click and form submit)
   $("#email-auth-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     handleEmailAuth(emailMode);
@@ -1830,7 +2090,23 @@ function bindEvents() {
 async function init() {
   setPortalAuthMode("out");
   bindEvents();
-  switchView("login");
+
+  // Detect embedded in-app browsers (Instagram, WhatsApp, LinkedIn, Android/iOS WebView)
+  if (isInAppWebView()) {
+    const notice = $("#login-webview-notice");
+    if (notice) notice.hidden = false;
+  }
+
+  // Restore portable device session seamlessly on any host/app
+  const savedPortable = loadPortableSession();
+  if (savedPortable) {
+    state.localAccount = savedPortable;
+    setPortalAuthMode("user");
+    renderAuthHeader();
+    switchView("user-dashboard");
+  } else {
+    switchView("login");
+  }
 
   try {
     const resp = await fetch("/firebase-applet-config.json", { cache: "no-store" });
@@ -1841,6 +2117,9 @@ async function init() {
     state.db = getFirestore(state.app, cfg.firestoreDatabaseId);
     state.auth = getAuth(state.app);
     await setPersistence(state.auth, browserLocalPersistence).catch(() => {});
+    if (isStandaloneTopWindow()) {
+      await getRedirectResult(state.auth).catch(() => null);
+    }
     state.ready = true;
 
     testConnection();
@@ -1850,7 +2129,7 @@ async function init() {
       state.user = user || null;
       if (!user) {
         state.isAdmin = false;
-        if (!state.guestMode) {
+        if (!state.guestMode && !state.localAccount) {
           setPortalAuthMode("out");
           renderAuthHeader();
           renderGlobalPrivacyBanner();
@@ -1860,6 +2139,8 @@ async function init() {
       }
 
       state.guestMode = false;
+      state.localAccount = null;
+      savePortableSession(null);
       let intent = null;
       try {
         intent = sessionStorage.getItem(PORTAL_INTENT_KEY);
@@ -1910,7 +2191,9 @@ async function init() {
     });
   } catch (error) {
     console.error("Failed to initialize Aevlys Security:", error);
-    setLoginAlert("Connection issue", "Cloud sign-in is temporarily unavailable. You can still click 'Continue as Guest' to practice right away.", false);
+    if (!state.localAccount) {
+      setLoginAlert("Offline / portable mode", "Cloud sync isn't connected on this deployment — Email Sign-In (encrypted device account) and Guest Practice work right away.", false);
+    }
   }
 }
 
