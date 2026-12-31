@@ -514,9 +514,11 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
             <p class="lede mt-2" style="font-size:.94rem">Anyone can join in seconds — sign in with <b>Google</b>, create an account with <b>any Email ID &amp; Password</b> (works across devices), or open the dashboard instantly.</p>
           </div>
           <div class="vg-domain-helper" id="login-webview-notice" style="margin-top:0" hidden>
-            <span>In-app browser detected — tap <b>Continue with Google</b> or <b>Create Account</b> to enter immediately.</span>
+            <span>In-app browser detected — Google blocks popups inside some app browsers. Open in Chrome/Safari for 1-tap Google Sign-In, or use Email Sign-In below.</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="login-copy-link-btn">Copy Link</button>
           </div>
           <button type="button" class="btn btn-primary btn-lg w-full" id="portal-user-signin">Continue with Google</button>
+          <button type="button" class="meta-note" id="portal-user-redirect" style="background:none;border:0;cursor:pointer;text-decoration:underline;align-self:center;margin-top:-.2rem">Popup blocked? Use full-page Google Sign-In</button>
           <div class="auth-divider">or create account / sign in with email</div>
           <form class="email-auth-box" id="email-auth-form" autocomplete="on">
             <div class="seg" role="group" aria-label="Email sign in mode" style="width:max-content">
@@ -1141,6 +1143,7 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <span class="badge good" id="u-account-status">Active</span>
+              <button type="button" class="btn btn-primary btn-sm" id="u-google-sync-btn" hidden>Sign in with Google</button>
               <button type="button" class="btn btn-primary btn-sm" data-nav-view="home">Voice DNA Studio</button>
               <button type="button" class="btn btn-ghost btn-sm" data-nav-view="gesture-studio">Video Gesture Studio</button>
               <button type="button" class="btn btn-ghost btn-sm" data-nav-view="arena">Avatar Arena</button>
