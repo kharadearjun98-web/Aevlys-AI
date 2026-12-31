@@ -1,6 +1,7 @@
 import express from "express";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -60,12 +61,19 @@ app.use((_req, res, next) => {
 const SESSION_COOKIE = "aevlys_user_session";
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
-const DATA_DIR = path.resolve(__dirname, "data");
-const USERS_FILE = path.resolve(DATA_DIR, "users.json");
+const IS_VERCEL = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const LOCAL_DATA_DIR = path.resolve(__dirname, "data");
+const TMP_DATA_DIR = path.resolve(os.tmpdir(), "aevlys-data");
+let activeDataDir = IS_VERCEL ? TMP_DATA_DIR : LOCAL_DATA_DIR;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX_ATTEMPTS = 30;
 const authAttempts = new Map();
+const memUsersFallback = Object.create(null);
+
+function getUsersFile(dir = activeDataDir) {
+  return path.resolve(dir, "users.json");
+}
 
 function b64Url(buf) {
   return Buffer.from(buf).toString("base64url");
@@ -73,27 +81,41 @@ function b64Url(buf) {
 
 function readUsersStore() {
   try {
-    if (!USERS_FILE.startsWith(DATA_DIR + path.sep)) return {};
-    if (!fs.existsSync(USERS_FILE)) return {};
-    const raw = fs.readFileSync(USERS_FILE, "utf8");
+    const file = getUsersFile();
+    if (!file.startsWith(activeDataDir + path.sep)) return { ...memUsersFallback };
+    if (!fs.existsSync(file)) return { ...memUsersFallback };
+    const raw = fs.readFileSync(file, "utf8");
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { ...memUsersFallback, ...parsed };
+    }
+    return { ...memUsersFallback };
   } catch {
-    return {};
+    return { ...memUsersFallback };
   }
 }
 
 function writeUsersStore(store) {
-  if (!USERS_FILE.startsWith(DATA_DIR + path.sep)) {
-    throw new Error("Invalid user store path.");
+  Object.assign(memUsersFallback, store);
+  const dirsToTry = activeDataDir === TMP_DATA_DIR ? [TMP_DATA_DIR] : [LOCAL_DATA_DIR, TMP_DATA_DIR];
+  for (const dir of dirsToTry) {
+    try {
+      const target = getUsersFile(dir);
+      if (!target.startsWith(dir + path.sep)) continue;
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const tmpFile = path.resolve(dir, `users.${crypto.randomBytes(6).toString("hex")}.tmp`);
+      if (!tmpFile.startsWith(dir + path.sep)) continue;
+      fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), { mode: 0o600 });
+      fs.renameSync(tmpFile, target);
+      activeDataDir = dir;
+      return;
+    } catch (err) {
+      if (err && (err.code === "EROFS" || err.code === "EACCES" || err.code === "EPERM")) {
+        continue;
+      }
+      throw err;
+    }
   }
-  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-  const tmpFile = path.resolve(DATA_DIR, `users.${crypto.randomBytes(6).toString("hex")}.tmp`);
-  if (!tmpFile.startsWith(DATA_DIR + path.sep)) {
-    throw new Error("Invalid temp file path.");
-  }
-  fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), { mode: 0o600 });
-  fs.renameSync(tmpFile, USERS_FILE);
 }
 
 function scryptHashAsync(password, saltHex) {
@@ -305,6 +327,7 @@ app.get("/api/auth/health", (req, res) => {
   return res.status(200).json({
     ok: true,
     host: req.hostname || "",
+    vercel: IS_VERCEL,
     modes: ["server_email", "google", "email_portable", "guest"],
     adminRestricted: true,
   });
@@ -488,6 +511,10 @@ app.get("/firebase-applet-config.json", (_req, res) => {
   res.sendFile(firebaseConfigPath);
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`Aevlys AI is running at http://${HOST}:${PORT}/`);
-});
+export default app;
+
+if (!process.env.VERCEL) {
+  app.listen(PORT, HOST, () => {
+    console.log(`Aevlys AI is running at http://${HOST}:${PORT}/`);
+  });
+}

@@ -583,7 +583,10 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
 
       <div class="vg-domain-helper" id="login-domain-helper" hidden>
         <span id="login-domain-text">To enable Google Sign-In on this deployed URL, add this hostname to Firebase Authorized Domains.</span>
-        <button type="button" class="btn btn-ghost btn-sm" id="login-copy-domain-btn">Copy Domain</button>
+        <div class="flex gap-2 flex-wrap">
+          <button type="button" class="btn btn-ghost btn-sm" id="login-copy-domain-btn">Copy Domain</button>
+          <a class="btn btn-primary btn-sm" id="login-open-fb-auth" href="https://console.firebase.google.com/project/stoked-era-3g33w/authentication/settings" target="_blank" rel="noopener noreferrer">Add in Firebase</a>
+        </div>
       </div>
 
       <div class="portal-strip">
