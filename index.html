@@ -518,6 +518,7 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
             <button type="button" class="btn btn-ghost btn-sm" id="login-copy-link-btn">Copy Link</button>
           </div>
           <button type="button" class="btn btn-primary btn-lg w-full" id="portal-user-signin">Continue with Google</button>
+          <div id="gsi-button-wrap" style="display:flex;justify-content:center;width:100%" hidden></div>
           <button type="button" class="meta-note" id="portal-user-redirect" style="background:none;border:0;cursor:pointer;text-decoration:underline;align-self:center;margin-top:-.2rem">Popup blocked? Use full-page Google Sign-In</button>
           <div class="auth-divider">or create account / sign in with email</div>
           <form class="email-auth-box" id="email-auth-form" autocomplete="on">
@@ -582,10 +583,10 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
       </div>
 
       <div class="vg-domain-helper" id="login-domain-helper" hidden>
-        <span id="login-domain-text">To enable Google Sign-In on this deployed URL, add this hostname to Firebase Authorized Domains.</span>
+        <span id="login-domain-text">Add this hostname to authorized Google origins to enable verified sign-in here.</span>
         <div class="flex gap-2 flex-wrap">
           <button type="button" class="btn btn-ghost btn-sm" id="login-copy-domain-btn">Copy Domain</button>
-          <a class="btn btn-primary btn-sm" id="login-open-fb-auth" href="https://console.firebase.google.com/project/stoked-era-3g33w/authentication/settings" target="_blank" rel="noopener noreferrer">Add in Firebase</a>
+          <a class="btn btn-primary btn-sm" id="login-open-fb-auth" href="https://console.firebase.google.com/project/stoked-era-3g33w/authentication/settings" target="_blank" rel="noopener noreferrer">Authorize Domain</a>
         </div>
       </div>
 

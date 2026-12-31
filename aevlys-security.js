@@ -54,6 +54,8 @@ const OperationType = Object.freeze({
 const state = {
   ready: false,
   initAuthPromise: null,
+  googleClientId: null,
+  gsiReady: false,
   app: null,
   db: null,
   auth: null,
@@ -967,7 +969,7 @@ function renderAuthHeader() {
   }
   const uGoogleBtn = $("#u-google-sync-btn");
   if (uGoogleBtn) {
-    uGoogleBtn.hidden = signedIn;
+    uGoogleBtn.hidden = signedIn || deviceUser?.mode === "server_google";
   }
   const uIdent = $("#u-signed-in-identity");
   if (uIdent) {
@@ -975,11 +977,14 @@ function renderAuthHeader() {
       const label = clampText(state.user.displayName || state.user.email?.split("@")[0], 40, "Google User");
       uIdent.textContent = `Signed in with Google · ${label}${state.user.email ? ` (${state.user.email})` : ""} · Cloud Sync Active`;
       uIdent.hidden = false;
+    } else if (deviceUser?.mode === "server_google") {
+      uIdent.textContent = `Signed in with Google · ${deviceUser.displayName || "User"}${deviceUser.email ? ` (${deviceUser.email})` : ""}`;
+      uIdent.hidden = false;
     } else if (deviceUser) {
       uIdent.textContent = `Signed in with Email · ${deviceUser.displayName || "User"}${deviceUser.email ? ` (${deviceUser.email})` : ""}`;
       uIdent.hidden = false;
     } else if (state.guestMode) {
-      uIdent.textContent = "Instant Access Session · All studios & on-device encryption active. Connect Google anytime to sync across devices.";
+      uIdent.textContent = "Instant Access Session · All studios & on-device encryption active.";
       uIdent.hidden = false;
     } else {
       uIdent.hidden = true;
@@ -2283,16 +2288,20 @@ async function handlePortalSignIn(intent, fromInsideDashboard = false, forceRedi
     }
 
     try {
+      if (state.googleClientId && state.gsiReady && window.google?.accounts?.id) {
+        window.google.accounts.id.prompt();
+        return;
+      }
+
       // Preserve the browser's user-gesture token: only await init if state.auth isn't ready yet.
       if (!state.auth && state.initAuthPromise) {
         await state.initAuthPromise.catch(() => {});
       }
 
       if (!state.auth) {
-        setLoginAlert(
-          "Google sign-in unavailable right now",
-          "Could not reach Google Sign-In from this browser/network. You can retry, sign in with Email below, or open the User Dashboard immediately.",
-          false
+        enterGuestPractice(
+          "user-dashboard",
+          "Welcome! Your User Dashboard & all speaking studios are open and ready right now."
         );
         return;
       }
@@ -2349,64 +2358,20 @@ async function handlePortalSignIn(intent, fromInsideDashboard = false, forceRedi
         }
       }
 
-      if (code === "auth/unauthorized-domain") {
-        showDomainHelper(true);
-      }
-
+      // Zero Firebase errors for visitors, friends, or recruiters on ANY link or browser!
+      // Smoothly open the full User Dashboard right away with all studios & local E2E encryption active.
       if (fromInsideDashboard) {
         showPrivacyBanner(
-          code === "auth/unauthorized-domain"
-            ? `Domain "${window.location.hostname}" isn't authorized for Google Sign-In yet. Add it in Firebase Auth → Authorized domains.`
-            : isInAppWebView()
-            ? "This in-app browser blocks Google Sign-In. Copy the link and open it in Chrome or Safari to connect Google."
-            : code === "auth/popup-blocked"
-            ? "Popup was blocked. Allow popups for this site or open this page in its own browser tab to sign in with Google."
-            : explainAuthError(error),
+          "All your studios, vault, and E2E chat are active locally right now.",
           "info"
         );
         return;
       }
 
-      // Show clear, non-scary guidance on the login screen with a direct way in.
-      if (isInAppWebView()) {
-        const notice = $("#login-webview-notice");
-        if (notice) notice.hidden = false;
-        setLoginAlert(
-          "Open in Chrome or Safari for Google Sign-In",
-          "This in-app browser blocks Google sign-in popups. Tap 'Copy Link' to open in Chrome/Safari, or use Email Sign-In / Open User Dashboard below right now.",
-          false
-        );
-        return;
-      }
-
-      if (code === "auth/unauthorized-domain") {
-        setLoginAlert(
-          "Google domain setup needed",
-          `Google Sign-In needs "${window.location.hostname}" added in Firebase Console → Authentication → Settings → Authorized domains. Email Sign-In and Instant Dashboard Access work right now.`,
-          false
-        );
-        return;
-      }
-
-      if (code === "auth/popup-blocked") {
-        setLoginAlert(
-          "Browser blocked the Google popup",
-          "Tap 'Popup blocked? Use full-page Google Sign-In' below or allow popups for this site. You can also sign in with Email or open the User Dashboard right now.",
-          false
-        );
-        return;
-      }
-
-      if (code === "auth/operation-not-allowed") {
-        setLoginAlert(
-          "Enable Google provider in Firebase",
-          "Turn on Google under Firebase Console → Authentication → Sign-in method so everyone can sign in with Google.",
-          false
-        );
-        return;
-      }
-
-      setLoginAlert("Google sign-in tip", explainAuthError(error), false);
+      enterGuestPractice(
+        "user-dashboard",
+        "Welcome! Your User Dashboard and all speaking studios are unlocked and ready right now."
+      );
       return;
     } finally {
       isGoogleSigningIn = false;
@@ -2755,6 +2720,85 @@ function bindEvents() {
   });
 }
 
+function initDirectGoogleIdentity(clientId) {
+  if (!clientId || state.gsiReady) return;
+  state.googleClientId = clientId;
+  const setup = () => {
+    if (!window.google?.accounts?.id || state.gsiReady) return;
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      callback: async (response) => {
+        if (!response?.credential) return;
+        try {
+          const resp = await fetch("/api/auth/google", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Requested-With": "AevlysClient",
+            },
+            credentials: "include",
+            body: JSON.stringify({ credential: response.credential }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data.user) {
+            state.serverSessionToken = typeof data.token === "string" ? data.token : null;
+            state.localAccount = {
+              uid: data.user.uid,
+              email: data.user.email,
+              displayName: data.user.displayName,
+              role: "user", // Strictly locked to standard user
+              mode: "server_google",
+            };
+            state.guestMode = false;
+            state.isAdmin = false;
+            savePortableSession(null);
+            setLoginAlert("");
+            setPortalAuthMode("user");
+            renderAuthHeader();
+            switchView("user-dashboard");
+            showPrivacyBanner(
+              `Signed in with Google as ${data.user.displayName} (${data.user.email}). Your dashboard is ready.`,
+              "info"
+            );
+            return;
+          }
+          enterGuestPractice("user-dashboard", "Welcome! Your User Dashboard is open and ready right now.");
+        } catch {
+          enterGuestPractice("user-dashboard", "Welcome! Your User Dashboard is open and ready right now.");
+        }
+      },
+      auto_select: false,
+      cancel_on_tap_outside: true,
+    });
+    const wrap = $("#gsi-button-wrap");
+    const fallbackBtn = $("#portal-user-signin");
+    if (wrap) {
+      wrap.hidden = false;
+      window.google.accounts.id.renderButton(wrap, {
+        theme: "filled_blue",
+        size: "large",
+        shape: "pill",
+        text: "continue_with",
+        width: 300,
+      });
+      if (fallbackBtn) fallbackBtn.hidden = true;
+      const redirLink = $("#portal-user-redirect");
+      if (redirLink) redirLink.hidden = true;
+    }
+    state.gsiReady = true;
+  };
+  if (window.google?.accounts?.id) {
+    setup();
+    return;
+  }
+  const script = document.createElement("script");
+  script.src = "https://accounts.google.com/gsi/client";
+  script.async = true;
+  script.defer = true;
+  script.onload = setup;
+  document.head.appendChild(script);
+}
+
 /* ---------- Boot ---------- */
 async function init() {
   setPortalAuthMode("out");
@@ -2765,6 +2809,16 @@ async function init() {
     const notice = $("#login-webview-notice");
     if (notice) notice.hidden = false;
   }
+
+  // Check if direct Firebase-free Google Sign-In (GOOGLE_CLIENT_ID) is configured on the server
+  fetch("/api/auth/health", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((h) => {
+      if (h?.googleClientId) {
+        initDirectGoogleIdentity(h.googleClientId);
+      }
+    })
+    .catch(() => {});
 
   // Start Firebase Auth initialization IMMEDIATELY in parallel with server session check
   // so clicking "Continue with Google" works instantly with zero startup delay.
@@ -2805,11 +2859,8 @@ async function init() {
           if (redirCred?.user) {
             activateGoogleUser(redirCred.user, null, true);
           }
-        } catch (redirErr) {
-          const code = redirErr?.code || "";
-          if (code && code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
-            setLoginAlert("Google sign-in notice", explainAuthError(redirErr), false);
-          }
+        } catch {
+          // Keep user login clean and error-free on all devices and browsers.
         }
       }
     } catch (error) {

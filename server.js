@@ -61,6 +61,7 @@ app.use((_req, res, next) => {
 const SESSION_COOKIE = "aevlys_user_session";
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || "").trim();
 const IS_VERCEL = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const LOCAL_DATA_DIR = path.resolve(__dirname, "data");
 const TMP_DATA_DIR = path.resolve(os.tmpdir(), "aevlys-data");
@@ -328,7 +329,10 @@ app.get("/api/auth/health", (req, res) => {
     ok: true,
     host: req.hostname || "",
     vercel: IS_VERCEL,
-    modes: ["server_email", "google", "email_portable", "guest"],
+    googleClientId: GOOGLE_CLIENT_ID || null,
+    modes: GOOGLE_CLIENT_ID
+      ? ["google_direct", "server_email", "email_portable", "guest"]
+      : ["server_email", "google", "email_portable", "guest"],
     adminRestricted: true,
   });
 });
@@ -462,6 +466,81 @@ app.post("/api/auth/login", verifyMutationOrigin, async (req, res) => {
   } catch (err) {
     console.error("Login error:", err?.message || err);
     return res.status(500).json({ error: "Could not sign in right now." });
+  }
+});
+
+app.post("/api/auth/google", verifyMutationOrigin, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!checkRateLimit(req)) {
+    return res.status(429).json({ error: "Too many attempts. Please wait a few minutes and try again." });
+  }
+  if (!GOOGLE_CLIENT_ID) {
+    return res.status(503).json({ code: "google_not_configured", error: "Direct Google Sign-In is not configured on this server." });
+  }
+  const credential = typeof req.body?.credential === "string" ? req.body.credential.trim() : "";
+  if (!credential || credential.length > 4096 || credential.split(".").length !== 3) {
+    return res.status(400).json({ code: "invalid_credential", error: "Invalid Google credential." });
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+      { signal: controller.signal }
+    );
+    if (!verifyRes.ok) {
+      return res.status(401).json({ code: "invalid_token", error: "Google token verification failed." });
+    }
+    const claims = await verifyRes.json();
+    const validIss = claims.iss === "https://accounts.google.com" || claims.iss === "accounts.google.com";
+    const audMatches = claims.aud === GOOGLE_CLIENT_ID;
+    const expOk = Number(claims.exp) > Math.floor(Date.now() / 1000);
+    const emailVerified = claims.email_verified === true || claims.email_verified === "true";
+    const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
+
+    if (!validIss || !audMatches || !expOk || !emailVerified || !EMAIL_RE.test(email)) {
+      return res.status(401).json({ code: "unverified_token", error: "Google account could not be verified." });
+    }
+
+    const displayName = (typeof claims.name === "string" && claims.name.trim()
+      ? claims.name.trim()
+      : email.split("@")[0] || "Speaker"
+    ).slice(0, 80);
+
+    const store = readUsersStore();
+    let record = store[email];
+    const created = !record;
+    if (!record) {
+      record = {
+        uid: `goo_${crypto.createHash("sha256").update(String(claims.sub || email)).digest("hex").slice(0, 20)}`,
+        email,
+        displayName,
+        salt: "",
+        hash: "",
+        role: "user", // Strictly locked to standard user; never grants Admin
+        provider: "google",
+        createdAt: new Date().toISOString(),
+      };
+      store[email] = record;
+      writeUsersStore(store);
+    }
+
+    const user = {
+      uid: record.uid,
+      email: record.email,
+      displayName: displayName || record.displayName,
+      role: "user", // Strictly locked to standard user
+      mode: "server_google",
+    };
+    const token = signSessionToken(user);
+    setSessionCookie(req, res, token);
+    return res.status(created ? 201 : 200).json({ user, token, created });
+  } catch (err) {
+    console.error("Google auth verify error:", err?.message || err);
+    return res.status(502).json({ error: "Could not verify Google sign-in right now." });
+  } finally {
+    clearTimeout(timeout);
   }
 });
 
