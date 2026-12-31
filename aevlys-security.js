@@ -969,6 +969,22 @@ function renderAuthHeader() {
   if (uGoogleBtn) {
     uGoogleBtn.hidden = signedIn;
   }
+  const uIdent = $("#u-signed-in-identity");
+  if (uIdent) {
+    if (signedIn) {
+      const label = clampText(state.user.displayName || state.user.email?.split("@")[0], 40, "Google User");
+      uIdent.textContent = `Signed in with Google · ${label}${state.user.email ? ` (${state.user.email})` : ""} · Cloud Sync Active`;
+      uIdent.hidden = false;
+    } else if (deviceUser) {
+      uIdent.textContent = `Signed in with Email · ${deviceUser.displayName || "User"}${deviceUser.email ? ` (${deviceUser.email})` : ""}`;
+      uIdent.hidden = false;
+    } else if (state.guestMode) {
+      uIdent.textContent = "Instant Access Session · All studios & on-device encryption active. Connect Google anytime to sync across devices.";
+      uIdent.hidden = false;
+    } else {
+      uIdent.hidden = true;
+    }
+  }
   if (adminNavBtn) adminNavBtn.hidden = !(signedIn && state.isAdmin);
 
   const userGateDesc = $("#user-gate-desc");
@@ -2117,11 +2133,114 @@ function enterGuestPractice(openView = "user-dashboard", toastMsg = "") {
 }
 
 let isGoogleSigningIn = false;
+let lastActivatedGoogleUid = null;
+
+function isBootstrapEmail(user) {
+  return Boolean(
+    user &&
+      user.emailVerified &&
+      user.email &&
+      user.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+  );
+}
 
 function buildGoogleProvider() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   return provider;
+}
+
+function activateGoogleUser(user, intentOverride = null, forceToast = false) {
+  if (!user) return;
+  const wasLocalOrGuest = Boolean(state.guestMode || state.localAccount);
+  state.user = user;
+  state.guestMode = false;
+  state.localAccount = null;
+  savePortableSession(null);
+
+  let intent = intentOverride;
+  if (!intent) {
+    try {
+      intent = sessionStorage.getItem(PORTAL_INTENT_KEY);
+    } catch {
+      intent = null;
+    }
+  }
+
+  // Strictly protect Admin Log In portal: wait for verified Firestore/owner check before opening Admin Console.
+  if (intent === "admin") {
+    checkAdminStatus(user).then((isAdm) => {
+      state.isAdmin = isAdm;
+      if (!isAdm) {
+        setPortalAuthMode("out");
+        renderAuthHeader();
+        renderGlobalPrivacyBanner();
+        switchView("login");
+        setLoginAlert(
+          "Admin access denied",
+          `Signed in as ${user.email || "this account"}, which does not have Administrator privileges. Open the User Dashboard or switch to the authorized Admin Google account.`,
+          true
+        );
+        return;
+      }
+      setLoginAlert("");
+      setPortalAuthMode("admin");
+      renderAuthHeader();
+      switchView("admin-dashboard");
+      showPrivacyBanner("Signed in to the separate Admin Governance Console.", "info");
+      hydrateSignedInCloud(user, "admin-dashboard");
+    });
+    return;
+  }
+
+  // For EVERY User Sign In (any Gmail/Google account from anywhere):
+  // open the User Dashboard IMMEDIATELY without blocking on Firestore.
+  const isOwnerPreview = isBootstrapEmail(user);
+  state.isAdmin = isOwnerPreview;
+  setLoginAlert("");
+  setPortalAuthMode(isOwnerPreview ? "admin" : "user");
+  renderAuthHeader();
+  switchView("user-dashboard");
+
+  const alreadyHydrated = lastActivatedGoogleUid === user.uid;
+  if (forceToast || wasLocalOrGuest || !alreadyHydrated) {
+    const label = clampText(user.displayName || user.email?.split("@")[0], 40, "Speaker");
+    showPrivacyBanner(
+      `Signed in with Google as ${label}${user.email ? ` (${user.email})` : ""}. Your dashboard is ready.`,
+      "info"
+    );
+  }
+
+  if (!alreadyHydrated) {
+    lastActivatedGoogleUid = user.uid;
+    hydrateSignedInCloud(user, "user-dashboard");
+  }
+}
+
+function hydrateSignedInCloud(user, landing) {
+  Promise.resolve()
+    .then(async () => {
+      if (!state.isAdmin) {
+        const isAdm = await checkAdminStatus(user);
+        if (isAdm && state.user && state.user.uid === user.uid) {
+          state.isAdmin = true;
+          renderAuthHeader();
+        }
+      }
+    })
+    .then(() => ensureUserRecords(user))
+    .then(() =>
+      logAudit(
+        "sign_in",
+        "layer1_security",
+        `Signed in with Google (${landing === "admin-dashboard" ? "Admin Portal" : "User Portal"}).`,
+        true
+      )
+    )
+    .then(() => loadPlatformConfig())
+    .then(() => loadUserDashboardData())
+    .then(() => (state.isAdmin ? loadAdminDashboardData() : null))
+    .catch((err) => console.warn("Background cloud sync note:", err?.message || err));
 }
 
 async function copyCurrentAppLink(btnEl) {
@@ -2164,45 +2283,53 @@ async function handlePortalSignIn(intent, fromInsideDashboard = false, forceRedi
     }
 
     try {
-      // Always wait for Firebase initialization if the user taps quickly on page load.
+      // Preserve the browser's user-gesture token: only await init if state.auth isn't ready yet.
       if (!state.auth && state.initAuthPromise) {
         await state.initAuthPromise.catch(() => {});
       }
 
       if (!state.auth) {
-        enterGuestPractice(
-          "user-dashboard",
-          "Google service is temporarily unreachable on this connection. Your User Dashboard & Email Sign-In are unlocked right now."
+        setLoginAlert(
+          "Google sign-in unavailable right now",
+          "Could not reach Google Sign-In from this browser/network. You can retry, sign in with Email below, or open the User Dashboard immediately.",
+          false
         );
         return;
       }
 
-      if (state.auth.currentUser && state.user) {
-        setPortalAuthMode(state.isAdmin ? "admin" : "user");
-        renderAuthHeader();
-        switchView("user-dashboard");
+      if (state.auth.currentUser) {
+        activateGoogleUser(state.auth.currentUser, "user", true);
         return;
       }
 
       const provider = buildGoogleProvider();
 
       // Explicit full-page redirect option (great for mobile browsers & strict popup blockers).
-      if (forceRedirect) {
-        if (isStandaloneTopWindow()) {
-          await signInWithRedirect(state.auth, provider);
-          return;
-        }
-        // Inside an embedded preview iframe, try popup directly because top-level redirects are blocked.
-        await signInWithPopup(state.auth, provider);
+      if (forceRedirect && isStandaloneTopWindow()) {
+        await signInWithRedirect(state.auth, provider);
         return;
       }
 
-      await signInWithPopup(state.auth, provider);
+      const cred = await signInWithPopup(state.auth, provider);
+      if (cred?.user) {
+        activateGoogleUser(cred.user, "user", true);
+      } else if (state.auth.currentUser) {
+        activateGoogleUser(state.auth.currentUser, "user", true);
+      }
       return;
     } catch (error) {
+      // COOP/popup race safeguard: verify whether Google actually finished signing the user in.
+      if (state.auth?.currentUser) {
+        activateGoogleUser(state.auth.currentUser, "user", true);
+        return;
+      }
+
       const code = error?.code || "";
-      // User deliberately closed the Google picker — stay quiet so they can tap again anytime.
       if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+        await new Promise((r) => setTimeout(r, 250));
+        if (state.auth?.currentUser) {
+          activateGoogleUser(state.auth.currentUser, "user", true);
+        }
         return;
       }
 
@@ -2509,6 +2636,7 @@ async function handleSignOut() {
   savePortableSession(null);
   state.isAdmin = false;
   state.user = null;
+  lastActivatedGoogleUid = null;
   state.activePeer = null;
   state.activeThreadId = null;
   setPortalAuthMode("out");
@@ -2638,11 +2766,62 @@ async function init() {
     if (notice) notice.hidden = false;
   }
 
-  // Restore universal server session first (zero Firebase required!)
+  // Start Firebase Auth initialization IMMEDIATELY in parallel with server session check
+  // so clicking "Continue with Google" works instantly with zero startup delay.
+  state.initAuthPromise = (async () => {
+    try {
+      const resp = await fetch("/firebase-applet-config.json", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading Firebase config`);
+      const cfg = await resp.json();
+      state.firebaseConfig = cfg;
+      state.app = initializeApp(cfg);
+      state.db = getFirestore(state.app, cfg.firestoreDatabaseId);
+      state.auth = getAuth(state.app);
+      setPersistence(state.auth, browserLocalPersistence).catch(() => {});
+      state.ready = true;
+
+      testConnection();
+
+      onAuthStateChanged(state.auth, (user) => {
+        teardownChatListener();
+        if (!user) {
+          state.user = null;
+          state.isAdmin = false;
+          lastActivatedGoogleUid = null;
+          if (!state.guestMode && !state.localAccount) {
+            setPortalAuthMode("out");
+            renderAuthHeader();
+            renderGlobalPrivacyBanner();
+            switchView("login");
+          }
+          return;
+        }
+        activateGoogleUser(user, null, false);
+      });
+
+      if (isStandaloneTopWindow()) {
+        try {
+          const redirCred = await getRedirectResult(state.auth);
+          if (redirCred?.user) {
+            activateGoogleUser(redirCred.user, null, true);
+          }
+        } catch (redirErr) {
+          const code = redirErr?.code || "";
+          if (code && code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+            setLoginAlert("Google sign-in notice", explainAuthError(redirErr), false);
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("Firebase config unavailable on this host; instant & portable user sign-in ready:", error?.message || error);
+    }
+  })();
+
+  // Restore universal server session in parallel (only if Google didn't already sign in)
   let restoredServer = false;
   try {
     const meResp = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
-    if (meResp.ok) {
+    if (meResp.ok && !state.user) {
       const meData = await meResp.json();
       if (meData?.user && meData.user.role === "user") {
         state.localAccount = {
@@ -2663,123 +2842,19 @@ async function init() {
     // static/offline fallback handled below
   }
 
-  // Fallback: restore portable device session if no server session
-  if (!restoredServer) {
+  // Fallback: restore portable device session if neither Google nor server session is active
+  if (!restoredServer && !state.user) {
     const savedPortable = loadPortableSession();
     if (savedPortable) {
       state.localAccount = savedPortable;
       setPortalAuthMode("user");
       renderAuthHeader();
       switchView("user-dashboard");
-    } else {
+    } else if (!state.guestMode) {
       switchView("login");
     }
   }
 
-  state.initAuthPromise = (async () => {
-    try {
-      const resp = await fetch("/firebase-applet-config.json", { cache: "no-store" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status} loading Firebase config`);
-      const cfg = await resp.json();
-      state.firebaseConfig = cfg;
-      state.app = initializeApp(cfg);
-      state.db = getFirestore(state.app, cfg.firestoreDatabaseId);
-      state.auth = getAuth(state.app);
-      await setPersistence(state.auth, browserLocalPersistence).catch(() => {});
-      if (isStandaloneTopWindow()) {
-        try {
-          await getRedirectResult(state.auth);
-        } catch (redirErr) {
-          const code = redirErr?.code || "";
-          if (code && code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
-            setLoginAlert("Google sign-in notice", explainAuthError(redirErr), false);
-          }
-        }
-      }
-      state.ready = true;
-
-      testConnection();
-
-      onAuthStateChanged(state.auth, async (user) => {
-        teardownChatListener();
-        state.user = user || null;
-        if (!user) {
-          state.isAdmin = false;
-          if (!state.guestMode && !state.localAccount) {
-            setPortalAuthMode("out");
-            renderAuthHeader();
-            renderGlobalPrivacyBanner();
-            switchView("login");
-          }
-          return;
-        }
-
-        const wasLocalOrGuest = Boolean(state.guestMode || state.localAccount);
-        state.guestMode = false;
-        state.localAccount = null;
-        savePortableSession(null);
-        let intent = null;
-        try {
-          intent = sessionStorage.getItem(PORTAL_INTENT_KEY);
-        } catch {
-          intent = null;
-        }
-
-        state.isAdmin = await checkAdminStatus(user);
-
-        // Strictly lock Admin Log In to verified owner/allowlisted Admin accounts
-        if (intent === "admin" && !state.isAdmin) {
-          setPortalAuthMode("out");
-          renderAuthHeader();
-          renderGlobalPrivacyBanner();
-          switchView("login");
-          setLoginAlert(
-            "Admin access denied",
-            `Signed in as ${user.email || "this account"}, which does not have Administrator privileges. Open the User Dashboard or switch to the authorized Admin Google account.`,
-            true
-          );
-          return;
-        }
-
-        setLoginAlert("");
-        const landing =
-          intent === "admin"
-            ? "admin-dashboard"
-            : intent === "user"
-            ? "user-dashboard"
-            : state.isAdmin
-            ? "admin-dashboard"
-            : "user-dashboard";
-
-        // Immediately open the dashboard so users never wait on or get blocked by background cloud sync
-        setPortalAuthMode(state.isAdmin ? "admin" : "user");
-        renderAuthHeader();
-        switchView(landing);
-        if (intent === "user" || wasLocalOrGuest) {
-          const label = clampText(user.displayName || user.email?.split("@")[0], 40, "Speaker");
-          showPrivacyBanner(`Signed in with Google as ${label}. Cloud sync is active.`, "info");
-        }
-
-        // Hydrate profile, keys, vault & audit trail cleanly in the background
-        Promise.resolve()
-          .then(() => ensureUserRecords(user))
-          .then(() =>
-            logAudit(
-              "sign_in",
-              "layer1_security",
-              `Signed in (${landing === "admin-dashboard" ? "Admin Portal" : "User Portal"}).`,
-              true
-            )
-          )
-          .then(() => loadPlatformConfig())
-          .then(() => loadUserDashboardData())
-          .then(() => (state.isAdmin ? loadAdminDashboardData() : null))
-          .catch((err) => console.warn("Background cloud sync note:", err?.message || err));
-      });
-    } catch (error) {
-      console.warn("Firebase config unavailable on this host; instant & portable user sign-in ready:", error?.message || error);
-    }
-  })();
   await state.initAuthPromise;
 }
 
