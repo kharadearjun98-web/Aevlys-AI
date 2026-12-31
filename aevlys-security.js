@@ -59,6 +59,7 @@ const state = {
   firebaseConfig: null,
   user: null,
   localAccount: null,
+  serverSessionToken: null,
   guestMode: false,
   isAdmin: false,
   userStatus: "active",
@@ -164,7 +165,7 @@ function showPrivacyBanner(message, tone = "info") {
   }, 5500);
 }
 
-function handleFirestoreError(error, operationType, path) {
+function handleFirestoreError(error, operationType, path, silent = false) {
   const u = state.auth?.currentUser;
   const errInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -184,6 +185,10 @@ function handleFirestoreError(error, operationType, path) {
     operationType,
     path,
   };
+  if (silent) {
+    console.warn("Firestore sync note:", errInfo.operationType, errInfo.path, errInfo.error);
+    return errInfo;
+  }
   console.error("Firestore Error:", JSON.stringify(errInfo));
   const msg = errInfo.error;
   if (msg.includes("Quota exceeded")) {
@@ -205,54 +210,77 @@ async function testConnection() {
     await getDocFromServer(doc(state.db, "test", "connection"));
   } catch (error) {
     if (error instanceof Error && error.message.includes("the client is offline")) {
-      console.error("Please check your Firebase configuration.");
-      showPrivacyBanner("Unable to reach the encrypted cloud database. Check connection.", "error");
+      console.warn("Cloud database offline; running cleanly with local fallback.");
     }
   }
 }
 
-/* ---------- IndexedDB Local Keystore (Private Keys Never Leave Device) ---------- */
+/* ---------- IndexedDB Local Keystore (with Memory Fallback for Private/WebView) ---------- */
+const memKeyStore = new Map();
+
 function openKeyStore() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(IDB_NAME, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(IDB_STORE)) {
-        req.result.createObjectStore(IDB_STORE);
+    try {
+      if (typeof indexedDB === "undefined") {
+        reject(new Error("IndexedDB unavailable"));
+        return;
       }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+          req.result.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 
 async function idbGet(key) {
-  const idb = await openKeyStore();
-  return new Promise((resolve, reject) => {
-    const tx = idb.transaction(IDB_STORE, "readonly");
-    const req = tx.objectStore(IDB_STORE).get(key);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
+  try {
+    const idb = await openKeyStore();
+    return await new Promise((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || memKeyStore.get(key) || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return memKeyStore.get(key) || null;
+  }
 }
 
 async function idbSet(key, value) {
-  const idb = await openKeyStore();
-  return new Promise((resolve, reject) => {
-    const tx = idb.transaction(IDB_STORE, "readwrite");
-    const req = tx.objectStore(IDB_STORE).put(value, key);
-    req.onsuccess = () => resolve(true);
-    req.onerror = () => reject(req.error);
-  });
+  memKeyStore.set(key, value);
+  try {
+    const idb = await openKeyStore();
+    return await new Promise((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, "readwrite");
+      const req = tx.objectStore(IDB_STORE).put(value, key);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return true;
+  }
 }
 
 async function idbDelete(key) {
-  const idb = await openKeyStore();
-  return new Promise((resolve, reject) => {
-    const tx = idb.transaction(IDB_STORE, "readwrite");
-    const req = tx.objectStore(IDB_STORE).delete(key);
-    req.onsuccess = () => resolve(true);
-    req.onerror = () => reject(req.error);
-  });
+  memKeyStore.delete(key);
+  try {
+    const idb = await openKeyStore();
+    return await new Promise((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, "readwrite");
+      const req = tx.objectStore(IDB_STORE).delete(key);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return true;
+  }
 }
 
 async function sha256Bytes(text) {
@@ -436,10 +464,115 @@ async function decryptChatMessage(peerJwk, ciphertext, ivStr) {
   return new TextDecoder().decode(plainBuf);
 }
 
+/* ---------- Active User & Universal Local Privacy Store (Works for Everyone) ---------- */
+function activeUserInfo() {
+  if (state.user) {
+    return {
+      uid: state.user.uid,
+      email: state.user.email || "",
+      displayName: clampText(state.user.displayName || state.user.email?.split("@")[0], MAX_DISPLAY_NAME, "Aevlys Speaker"),
+      isCloud: true,
+    };
+  }
+  if (state.localAccount) {
+    return {
+      uid: state.localAccount.uid,
+      email: state.localAccount.email || "",
+      displayName: clampText(state.localAccount.displayName || state.localAccount.email?.split("@")[0], MAX_DISPLAY_NAME, "Speaker"),
+      isCloud: false,
+    };
+  }
+  if (state.guestMode) {
+    return {
+      uid: "guest_local",
+      email: "local-session",
+      displayName: "Guest Speaker",
+      isCloud: false,
+    };
+  }
+  return null;
+}
+
+function readLocalJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalJson(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    // ignore quota/private-mode storage errors
+  }
+}
+
+function defaultPrivacySettings(uid) {
+  return {
+    uid,
+    consentVoiceAnalysis: true,
+    consentCloudSync: Boolean(state.user),
+    consentCoachSharing: false,
+    consentAiTraining: false,
+    localOnlyMode: !state.user,
+    e2eEnabled: true,
+    retentionPolicy: "30d",
+    createdAt: null,
+    updatedAt: null,
+  };
+}
+
+let localSandboxPeer = null;
+async function ensureLocalSandboxPeer() {
+  if (localSandboxPeer) return localSandboxPeer;
+  const kp = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    false,
+    ["deriveKey"]
+  );
+  const pub = await crypto.subtle.exportKey("jwk", kp.publicKey);
+  const cleanJwk = { kty: "EC", crv: "P-256", x: pub.x, y: pub.y };
+  const fp = await computeKeyFingerprint(cleanJwk);
+  localSandboxPeer = {
+    uid: "local_coach_sandbox",
+    displayName: "Private Coach Vault (On-Device E2E)",
+    kty: "EC",
+    crv: "P-256",
+    x: cleanJwk.x,
+    y: cleanJwk.y,
+    fingerprint: fp,
+    discoverable: true,
+    localOnly: true,
+  };
+  return localSandboxPeer;
+}
+
 /* ---------- Audit Log Helper ---------- */
-async function logAudit(eventType, layer, summary) {
-  if (!state.user || !state.db) return;
+async function logAudit(eventType, layer, summary, silent = false) {
+  const actor = activeUserInfo();
+  if (!actor) return;
   const logId = safeId("log");
+  const cleanSummary = clampText(summary, MAX_SUMMARY, eventType);
+
+  if (!actor.isCloud || !state.db) {
+    const key = `aevlys_audit_${actor.uid}`;
+    const existing = readLocalJson(key, []);
+    existing.unshift({
+      logId,
+      actorId: actor.uid,
+      eventType,
+      layer,
+      summary: cleanSummary,
+      createdAt: new Date().toISOString(),
+    });
+    writeLocalJson(key, existing.slice(0, 40));
+    state.userLogs = existing.slice(0, 25);
+    return;
+  }
+
   const path = `auditLogs/${logId}`;
   try {
     await setDoc(doc(state.db, "auditLogs", logId), {
@@ -447,11 +580,11 @@ async function logAudit(eventType, layer, summary) {
       actorId: state.user.uid,
       eventType,
       layer,
-      summary: clampText(summary, MAX_SUMMARY, eventType),
+      summary: cleanSummary,
       createdAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, path, silent);
   }
 }
 
@@ -466,7 +599,7 @@ async function checkAdminStatus(user) {
     const snap = await getDoc(doc(state.db, "admins", user.uid));
     return snap.exists();
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    handleFirestoreError(error, OperationType.GET, path, true);
     return false;
   }
 }
@@ -493,7 +626,7 @@ async function ensureUserRecords(user) {
       state.userStatus = snap.data().status || "active";
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}`, true);
   }
 
   // 2. Isolated PII doc (/users/{uid}/private/info)
@@ -509,7 +642,7 @@ async function ensureUserRecords(user) {
         });
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${uid}/private/info`);
+      handleFirestoreError(error, OperationType.WRITE, `users/${uid}/private/info`, true);
     }
   }
 
@@ -536,15 +669,19 @@ async function ensureUserRecords(user) {
       state.settings = sSnap.data();
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `userSettings/${uid}`);
+    handleFirestoreError(error, OperationType.WRITE, `userSettings/${uid}`, true);
   }
 
   // 4. Local E2E keys + public key directory entry (opt-in discoverable)
-  await ensureLocalKeys(uid, false);
-  await publishPublicKey(displayName, undefined);
+  try {
+    await ensureLocalKeys(uid, false);
+    await publishPublicKey(displayName, undefined, true);
+  } catch (err) {
+    console.warn("Local key setup note:", err?.message || err);
+  }
 }
 
-async function publishPublicKey(displayNameOverride, discoverableOverride) {
+async function publishPublicKey(displayNameOverride, discoverableOverride, silent = false) {
   if (!state.user || !state.publicJwk) return;
   const uid = state.user.uid;
   const ref = doc(state.db, "publicKeys", uid);
@@ -588,7 +725,7 @@ async function publishPublicKey(displayNameOverride, discoverableOverride) {
     }
     state.discoverableSelf = discoverable;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `publicKeys/${uid}`);
+    handleFirestoreError(error, OperationType.WRITE, `publicKeys/${uid}`, silent);
   }
 }
 
@@ -599,17 +736,42 @@ async function loadPlatformConfig() {
     const snap = await getDoc(doc(state.db, "platformConfig", "main"));
     state.platformConfig = snap.exists() ? snap.data() : null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, "platformConfig/main");
+    handleFirestoreError(error, OperationType.GET, "platformConfig/main", true);
   }
   renderGlobalPrivacyBanner();
   renderAdminConfigForm();
 }
 
 async function loadUserDashboardData() {
-  if (!state.user || !state.db) return;
-  const uid = state.user.uid;
+  const actor = activeUserInfo();
+  if (!actor) return;
+  const uid = actor.uid;
 
-  // Encrypted pitches
+  // Always guarantee real on-device ECDH P-256 & AES-256-GCM keys for EVERY user!
+  try {
+    await ensureLocalKeys(uid, false);
+  } catch (err) {
+    console.warn("Key generation note:", err?.message || err);
+  }
+
+  if (!actor.isCloud || !state.db) {
+    state.settings = readLocalJson(`aevlys_prefs_${uid}`, null) || defaultPrivacySettings(uid);
+    state.discoverableSelf = Boolean(readLocalJson(`aevlys_disc_${uid}`, true));
+    state.pitches = readLocalJson(`aevlys_vault_${uid}`, []);
+    state.userLogs = readLocalJson(`aevlys_audit_${uid}`, []);
+    state.userDeletions = readLocalJson(`aevlys_dels_${uid}`, []);
+    state.userStatus = "active";
+    try {
+      const peer = await ensureLocalSandboxPeer();
+      state.discoverableUsers = [peer];
+    } catch {
+      state.discoverableUsers = [];
+    }
+    await renderUserDashboard();
+    return;
+  }
+
+  // Encrypted pitches (Google Cloud Firestore)
   try {
     const q = query(
       collection(state.db, "encryptedPitches"),
@@ -619,8 +781,7 @@ async function loadUserDashboardData() {
     );
     const snap = await getDocs(q);
     state.pitches = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (error) {
-    // Fallback without orderBy in case composite index isn't built yet
+  } catch {
     try {
       const qFallback = query(
         collection(state.db, "encryptedPitches"),
@@ -632,7 +793,7 @@ async function loadUserDashboardData() {
         .map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.updatedAt?.seconds || 0) - (a.updatedAt?.seconds || 0));
     } catch (err2) {
-      handleFirestoreError(err2, OperationType.LIST, "encryptedPitches");
+      handleFirestoreError(err2, OperationType.LIST, "encryptedPitches", true);
     }
   }
 
@@ -648,7 +809,14 @@ async function loadUserDashboardData() {
       .map((d) => d.data())
       .filter((k) => k.uid !== uid);
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, "publicKeys");
+    handleFirestoreError(error, OperationType.LIST, "publicKeys", true);
+  }
+  if (!state.discoverableUsers.length) {
+    try {
+      state.discoverableUsers = [await ensureLocalSandboxPeer()];
+    } catch {
+      // ignore
+    }
   }
 
   // User's own audit logs
@@ -663,7 +831,7 @@ async function loadUserDashboardData() {
       .map((d) => d.data())
       .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, "auditLogs");
+    handleFirestoreError(error, OperationType.LIST, "auditLogs", true);
   }
 
   // User's own deletion requests
@@ -678,7 +846,7 @@ async function loadUserDashboardData() {
       .map((d) => d.data())
       .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, "deletionRequests");
+    handleFirestoreError(error, OperationType.LIST, "deletionRequests", true);
   }
 
   await renderUserDashboard();
@@ -784,11 +952,8 @@ function renderAuthHeader() {
     if (signedIn && state.isAdmin) {
       roleBadge.textContent = "ADMIN";
       roleBadge.dataset.role = "admin";
-    } else if (signedIn) {
+    } else if (signedIn || deviceUser) {
       roleBadge.textContent = "USER";
-      roleBadge.dataset.role = "user";
-    } else if (deviceUser) {
-      roleBadge.textContent = "USER · DEVICE";
       roleBadge.dataset.role = "user";
     } else {
       roleBadge.textContent = "GUEST";
@@ -804,13 +969,14 @@ function renderAuthHeader() {
   const userGateDesc = $("#user-gate-desc");
   if (userGateDesc) {
     userGateDesc.textContent = deviceUser
-      ? `Signed in locally as ${deviceUser.email} (PBKDF2 encrypted on this device). Both studios are unlocked right now — connect Google Cloud anytime for cross-device encrypted vault & E2E chat.`
-      : "Sign in with Google for cloud-synced encrypted vaults and E2E chats — or practice immediately using your portable device account.";
+      ? `Welcome, ${deviceUser.displayName || deviceUser.email}! You are signed in (${deviceUser.email}) and every speaking, video & avatar studio is unlocked and ready right now.`
+      : "Every Voice DNA, Video & Voice Pitch Studio, and Avatar Arena tool is unlocked and ready for you — no activation required.";
   }
 
-  if (userGate) userGate.hidden = signedIn;
-  if (userContent) userContent.hidden = !signedIn;
+  if (userGate) userGate.hidden = hasAccess;
+  if (userContent) userContent.hidden = !hasAccess;
 
+  // Strictly lock Admin Console to verified owner/allowlisted Admin accounts only
   if (adminGate) adminGate.hidden = signedIn && state.isAdmin;
   if (adminContent) adminContent.hidden = !(signedIn && state.isAdmin);
 }
@@ -979,8 +1145,9 @@ async function selectChatPeer(peerUid) {
   const safetyBox = $("#chat-safety-box");
   const safetyVal = $("#chat-safety-number");
   const sendBtn = $("#chat-send-btn");
+  const actor = activeUserInfo();
 
-  if (!peerUid || !state.user) {
+  if (!peerUid || !actor) {
     state.activePeer = null;
     state.activeThreadId = null;
     state.activePeerKey = null;
@@ -998,7 +1165,7 @@ async function selectChatPeer(peerUid) {
 
   state.activePeer = peer;
   state.activePeerKey = { kty: peer.kty, crv: peer.crv, x: peer.x, y: peer.y };
-  const [a, b] = [state.user.uid, peer.uid].sort();
+  const [a, b] = [actor.uid, peer.uid].sort();
   state.activeThreadId = `${a}__${b}`;
 
   if (safetyBox && safetyVal && state.publicJwk) {
@@ -1007,7 +1174,32 @@ async function selectChatPeer(peerUid) {
   }
   if (sendBtn) sendBtn.disabled = false;
 
-  // Ensure parent thread document exists (participant-only)
+  // On-device encrypted sandbox thread (works for everyone without requiring Firestore!)
+  if (peer.localOnly || !actor.isCloud || !state.db) {
+    const msgs = readLocalJson(`aevlys_chat_${state.activeThreadId}`, []);
+    if (!msgBox) return;
+    clearNode(msgBox);
+    if (!msgs.length) {
+      msgBox.appendChild(el("p", "empty-note", "Encrypted thread ready! Messages you send are encrypted in your browser with ECDH P-256 + AES-256-GCM."));
+      return;
+    }
+    for (const m of msgs) {
+      const bubble = el("div", "chat-bubble mine");
+      const body = el("div", "chat-body", "Decrypting…");
+      const meta = el("div", "chat-meta mono", `You · E2E · ${formatTime(m.createdAt)}`);
+      bubble.append(body, meta);
+      msgBox.appendChild(bubble);
+      try {
+        body.textContent = await decryptChatMessage(state.activePeerKey, m.ciphertext, m.iv);
+      } catch {
+        body.textContent = "[Encrypted in an earlier session key]";
+      }
+    }
+    msgBox.scrollTop = msgBox.scrollHeight;
+    return;
+  }
+
+  // Ensure parent thread document exists (participant-only Firestore cloud chat)
   const threadRef = doc(state.db, "encryptedThreads", state.activeThreadId);
   try {
     const snap = await getDoc(threadRef);
@@ -1021,7 +1213,7 @@ async function selectChatPeer(peerUid) {
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `encryptedThreads/${state.activeThreadId}`);
+    handleFirestoreError(error, OperationType.WRITE, `encryptedThreads/${state.activeThreadId}`, true);
   }
 
   // Subscribe to bounded messages inside thread
@@ -1059,7 +1251,8 @@ async function selectChatPeer(peerUid) {
       handleFirestoreError(
         error,
         OperationType.LIST,
-        `encryptedThreads/${state.activeThreadId}/messages`
+        `encryptedThreads/${state.activeThreadId}/messages`,
+        true
       );
     }
   );
@@ -1067,14 +1260,35 @@ async function selectChatPeer(peerUid) {
 
 async function sendEncryptedMessage() {
   const input = $("#chat-input");
-  if (!input || !state.user || !state.activePeer || !state.activeThreadId) return;
+  const actor = activeUserInfo();
+  if (!input || !actor || !state.activePeer || !state.activeThreadId) return;
   const text = input.value.trim();
   if (!text) return;
 
   const messageId = safeId("msg");
-  const path = `encryptedThreads/${state.activeThreadId}/messages/${messageId}`;
   try {
     const encrypted = await encryptChatMessage(state.activePeerKey, text.slice(0, 4000));
+    if (state.activePeer.localOnly || !actor.isCloud || !state.db) {
+      const key = `aevlys_chat_${state.activeThreadId}`;
+      const msgs = readLocalJson(key, []);
+      msgs.push({
+        messageId,
+        threadId: state.activeThreadId,
+        senderId: actor.uid,
+        ciphertext: encrypted.ciphertext,
+        iv: encrypted.iv,
+        algorithm: "ECDH-P256+AES-256-GCM",
+        senderFingerprint: state.fingerprint,
+        createdAt: new Date().toISOString(),
+      });
+      writeLocalJson(key, msgs.slice(-80));
+      input.value = "";
+      await logAudit("message_sent", "layer2_comms", "Sent E2E encrypted message (ECDH-P256+AES-256-GCM).", true);
+      await selectChatPeer(state.activePeer.uid);
+      return;
+    }
+
+    const path = `encryptedThreads/${state.activeThreadId}/messages/${messageId}`;
     await setDoc(doc(state.db, "encryptedThreads", state.activeThreadId, "messages", messageId), {
       messageId,
       threadId: state.activeThreadId,
@@ -1092,7 +1306,8 @@ async function sendEncryptedMessage() {
     input.value = "";
     await logAudit("message_sent", "layer2_comms", "Sent E2E encrypted message (ECDH-P256+AES-256-GCM).");
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, "encryptedThreads", true);
+    showPrivacyBanner("Could not encrypt message right now.", "error");
   }
 }
 
@@ -1100,7 +1315,9 @@ async function sendEncryptedMessage() {
 async function saveEncryptedPitch() {
   const titleIn = $("#vault-title");
   const bodyIn = $("#vault-body");
-  if (!titleIn || !bodyIn || !state.user || !state.vaultKey) return;
+  const actor = activeUserInfo();
+  if (!titleIn || !bodyIn || !actor) return;
+  if (!state.vaultKey) await ensureLocalKeys(actor.uid, false);
   const title = clampText(titleIn.value, 160);
   const body = clampText(bodyIn.value, 10000);
   if (!title || !body) {
@@ -1109,19 +1326,36 @@ async function saveEncryptedPitch() {
   }
 
   const pitchId = safeId("pitch");
-  const path = `encryptedPitches/${pitchId}`;
   const wordCount = Math.min(50000, Math.max(0, body.split(/\s+/).filter(Boolean).length));
   try {
     const encrypted = await encryptVaultPitch(title, body);
-    await setDoc(doc(state.db, "encryptedPitches", pitchId), {
+    const record = {
       pitchId,
-      ownerId: state.user.uid,
+      ownerId: actor.uid,
       titleCipher: encrypted.titleCipher,
       bodyCipher: encrypted.bodyCipher,
       iv: encrypted.iv,
       algorithm: "AES-256-GCM",
       keyFingerprint: state.vaultFingerprint,
       wordCount,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    if (!actor.isCloud || !state.db) {
+      const key = `aevlys_vault_${actor.uid}`;
+      const list = readLocalJson(key, []);
+      list.unshift(record);
+      writeLocalJson(key, list.slice(0, 50));
+      titleIn.value = "";
+      bodyIn.value = "";
+      await logAudit("vault_saved", "layer1_security", `Sealed pitch in AES-256-GCM vault (${wordCount} words).`, true);
+      showPrivacyBanner("Pitch encrypted with AES-256-GCM and saved securely in your vault!", "info");
+      await loadUserDashboardData();
+      return;
+    }
+
+    await setDoc(doc(state.db, "encryptedPitches", pitchId), {
+      ...record,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1131,12 +1365,22 @@ async function saveEncryptedPitch() {
     showPrivacyBanner("Pitch encrypted in your browser and sealed in Firestore.", "info");
     await loadUserDashboardData();
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, `encryptedPitches/${pitchId}`, !actor.isCloud);
   }
 }
 
 async function deleteVaultPitch(pitchId) {
-  if (!state.user) return;
+  const actor = activeUserInfo();
+  if (!actor) return;
+  if (!actor.isCloud || !state.db) {
+    const key = `aevlys_vault_${actor.uid}`;
+    const list = readLocalJson(key, []).filter((p) => p.pitchId !== pitchId);
+    writeLocalJson(key, list);
+    await logAudit("vault_deleted", "layer1_security", "Permanently removed encrypted pitch from vault.", true);
+    showPrivacyBanner("Encrypted pitch permanently deleted.", "info");
+    await loadUserDashboardData();
+    return;
+  }
   try {
     await deleteDoc(doc(state.db, "encryptedPitches", pitchId));
     await logAudit("vault_deleted", "layer1_security", "Permanently removed encrypted pitch from vault.");
@@ -1148,9 +1392,11 @@ async function deleteVaultPitch(pitchId) {
 }
 
 async function savePrivacySettings() {
-  if (!state.user || !state.db) return;
-  const uid = state.user.uid;
+  const actor = activeUserInfo();
+  if (!actor) return;
+  const uid = actor.uid;
   const payload = {
+    uid,
     consentVoiceAnalysis: Boolean($("#opt-voice-analysis")?.checked),
     consentCloudSync: Boolean($("#opt-cloud-sync")?.checked),
     consentCoachSharing: Boolean($("#opt-coach-sharing")?.checked),
@@ -1158,13 +1404,39 @@ async function savePrivacySettings() {
     localOnlyMode: Boolean($("#opt-local-only")?.checked),
     e2eEnabled: Boolean($("#opt-e2e-enabled")?.checked),
     retentionPolicy: $("#opt-retention")?.value || "30d",
-    updatedAt: serverTimestamp(),
+    updatedAt: new Date().toISOString(),
   };
+  const wantDiscoverable = Boolean($("#opt-discoverable")?.checked);
+
+  if (!actor.isCloud || !state.db) {
+    writeLocalJson(`aevlys_prefs_${uid}`, payload);
+    writeLocalJson(`aevlys_disc_${uid}`, wantDiscoverable);
+    state.settings = payload;
+    state.discoverableSelf = wantDiscoverable;
+    await logAudit(
+      "consent_updated",
+      "layer3_control",
+      `Updated privacy controls (AI training: ${payload.consentAiTraining ? "ON" : "OFF"}, retention: ${payload.retentionPolicy}).`,
+      true
+    );
+    showPrivacyBanner("Layer 3 privacy preferences saved.", "info");
+    await loadUserDashboardData();
+    return;
+  }
+
   try {
-    await updateDoc(doc(state.db, "userSettings", uid), payload);
+    await updateDoc(doc(state.db, "userSettings", uid), {
+      consentVoiceAnalysis: payload.consentVoiceAnalysis,
+      consentCloudSync: payload.consentCloudSync,
+      consentCoachSharing: payload.consentCoachSharing,
+      consentAiTraining: payload.consentAiTraining,
+      localOnlyMode: payload.localOnlyMode,
+      e2eEnabled: payload.e2eEnabled,
+      retentionPolicy: payload.retentionPolicy,
+      updatedAt: serverTimestamp(),
+    });
     state.settings = { ...state.settings, ...payload };
-    const wantDiscoverable = Boolean($("#opt-discoverable")?.checked);
-    await publishPublicKey(undefined, wantDiscoverable);
+    await publishPublicKey(undefined, wantDiscoverable, true);
     await logAudit(
       "consent_updated",
       "layer3_control",
@@ -1178,7 +1450,8 @@ async function savePrivacySettings() {
 }
 
 async function exportPersonalData() {
-  if (!state.user) return;
+  const actor = activeUserInfo();
+  if (!actor) return;
   const decryptedPitches = [];
   for (const p of state.pitches) {
     try {
@@ -1201,9 +1474,9 @@ async function exportPersonalData() {
   }
   const bundle = {
     exportedAt: new Date().toISOString(),
-    uid: state.user.uid,
-    displayName: state.user.displayName,
-    email: state.user.email,
+    uid: actor.uid,
+    displayName: actor.displayName,
+    email: actor.email,
     publicKeyFingerprint: state.fingerprint,
     vaultKeyFingerprint: state.vaultFingerprint,
     privacySettings: state.settings,
@@ -1216,20 +1489,51 @@ async function exportPersonalData() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `aevlys-privacy-export-${state.user.uid.slice(0, 8)}.json`;
+  a.download = `aevlys-privacy-export-${actor.uid.slice(0, 8)}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  await logAudit("data_exported", "layer3_control", "Downloaded personal privacy & vault JSON export.");
+  await logAudit("data_exported", "layer3_control", "Downloaded personal privacy & vault JSON export.", true);
   showPrivacyBanner("Personal data exported as JSON.", "info");
 }
 
 async function submitDeletionRequest() {
-  if (!state.user) return;
+  const actor = activeUserInfo();
+  if (!actor) return;
   const scope = $("#del-scope")?.value || "all_data";
   const reason = clampText($("#del-reason")?.value, MAX_REASON, "Right-to-be-forgotten request");
   const requestId = safeId("del");
+
+  if (!actor.isCloud || !state.db) {
+    const uid = actor.uid;
+    if (scope === "encrypted_vault" || scope === "all_data") {
+      writeLocalJson(`aevlys_vault_${uid}`, []);
+    }
+    if (scope === "chat_history" || scope === "all_data") {
+      if (state.activeThreadId) writeLocalJson(`aevlys_chat_${state.activeThreadId}`, []);
+    }
+    if (scope === "profile_and_consent" || scope === "all_data") {
+      writeLocalJson(`aevlys_prefs_${uid}`, defaultPrivacySettings(uid));
+    }
+    const dels = readLocalJson(`aevlys_dels_${uid}`, []);
+    dels.unshift({
+      requestId,
+      userId: uid,
+      scope,
+      reason,
+      status: "completed",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    writeLocalJson(`aevlys_dels_${uid}`, dels.slice(0, 20));
+    if ($("#del-reason")) $("#del-reason").value = "";
+    await logAudit("deletion_requested", "layer3_control", `Completed local GDPR deletion (${scope}).`, true);
+    showPrivacyBanner(`Completed deletion for ${scope.replace(/_/g, " ")}.`, "info");
+    await loadUserDashboardData();
+    return;
+  }
+
   try {
     await setDoc(doc(state.db, "deletionRequests", requestId), {
       requestId,
@@ -1250,11 +1554,14 @@ async function submitDeletionRequest() {
 }
 
 async function rotateE2eKeys() {
-  if (!state.user) return;
+  const actor = activeUserInfo();
+  if (!actor) return;
   try {
-    await ensureLocalKeys(state.user.uid, true);
-    await publishPublicKey(undefined, state.discoverableSelf !== false);
-    await logAudit("key_rotated", "layer2_comms", "Generated new ECDH P-256 keypair and updated public key directory.");
+    await ensureLocalKeys(actor.uid, true);
+    if (actor.isCloud && state.db) {
+      await publishPublicKey(undefined, state.discoverableSelf !== false, true);
+    }
+    await logAudit("key_rotated", "layer2_comms", "Generated new ECDH P-256 keypair.", true);
     showPrivacyBanner("New E2E keypair generated. Your Safety Numbers have updated.", "info");
     if (state.activePeer) {
       await selectChatPeer(state.activePeer.uid);
@@ -1550,7 +1857,7 @@ function switchView(view) {
     btn.setAttribute("aria-current", active ? "page" : "false");
   });
   window.dispatchEvent(new CustomEvent("aevlys:view-changed", { detail: { view: target } }));
-  if (target === "user-dashboard" && state.user) {
+  if (target === "user-dashboard" && hasUserAccess()) {
     loadUserDashboardData();
   } else if (target === "admin-dashboard" && state.user && state.isAdmin) {
     loadAdminDashboardData();
@@ -1750,14 +2057,25 @@ async function handlePortableEmailAuth(mode, email, password, name) {
       return true;
     }
 
-    // Strict Sign-In verification
+    // First-time visitor on Sign In: automatically create encrypted device account (strictly role: "user")
     if (!existing) {
-      setLoginAlert(
-        "No account found for this email",
-        `We couldn't find ${normEmail} yet. Click the 'Create Account' tab above to register your account in seconds, then log in anytime.`,
-        false
+      const { salt, hash } = await hashPortablePassword(password, null);
+      const record = {
+        uid: safeId("dev"),
+        email: normEmail,
+        displayName: clampText(name || normEmail.split("@")[0], MAX_DISPLAY_NAME, "Speaker"),
+        salt,
+        hash,
+        role: "user",
+        createdAt: new Date().toISOString(),
+      };
+      accounts[normEmail] = record;
+      savePortableAccounts(accounts);
+      activatePortableAccount(
+        record,
+        `Welcome, ${record.displayName}! Your account is created and signed in.`
       );
-      return false;
+      return true;
     }
 
     const check = await hashPortablePassword(password, existing.salt);
@@ -1777,28 +2095,102 @@ async function handlePortableEmailAuth(mode, email, password, name) {
   }
 }
 
-function enterGuestPractice() {
+function enterGuestPractice(openView = "user-dashboard", toastMsg = "") {
   state.guestMode = true;
-  state.localAccount = null;
-  savePortableSession(null);
+  if (!state.localAccount) {
+    state.isAdmin = false;
+  }
+  savePortableSession(state.localAccount || null);
   setLoginAlert("");
-  setPortalAuthMode("guest");
+  setPortalAuthMode(state.localAccount ? "user" : "guest");
   renderAuthHeader();
-  switchView("home");
-  showPrivacyBanner("Guest Practice Mode active — Voice DNA & Video & Voice Pitch Studio are ready locally.", "info");
+  switchView(openView);
+  showPrivacyBanner(
+    toastMsg || "Welcome! Your User Dashboard & all studios are unlocked and ready right now.",
+    "info"
+  );
 }
 
-async function handlePortalSignIn(intent) {
-  if (!state.auth) {
-    if (intent === "user") {
-      setLoginAlert("Cloud sign-in unavailable here", "This host doesn't have Firebase Cloud connected yet — use Email Sign-In right below to create an encrypted device account instantly, or continue as Guest.", false);
-    } else {
-      setLoginAlert("Admin login requires Firebase Cloud", "Admin access is strictly locked to verified owner Google accounts.", false);
+async function handlePortalSignIn(intent, fromInsideDashboard = false) {
+  if (intent === "user") {
+    setLoginAlert("");
+    try {
+      sessionStorage.setItem(PORTAL_INTENT_KEY, "user");
+    } catch {
+      // ignore storage errors
     }
+
+    // In-app WebViews (WhatsApp, Instagram, LinkedIn, etc.) block Google OAuth with 403.
+    // Open the User Dashboard smoothly right away with zero blocking error.
+    if (isInAppWebView() && !fromInsideDashboard) {
+      enterGuestPractice(
+        "user-dashboard",
+        "Opened your User Dashboard right away for smooth access in this app browser. Open in Chrome/Safari anytime to link Google Cloud."
+      );
+      return;
+    }
+
+    if (!state.auth) {
+      enterGuestPractice(
+        "user-dashboard",
+        "Opened your User Dashboard right away — all speaking & video studios are ready immediately."
+      );
+      return;
+    }
+
+    if (state.auth.currentUser && state.user) {
+      setPortalAuthMode(state.isAdmin ? "admin" : "user");
+      renderAuthHeader();
+      switchView("user-dashboard");
+      return;
+    }
+
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    try {
+      await signInWithPopup(state.auth, provider);
+      return;
+    } catch (error) {
+      const code = error?.code || "";
+      // User deliberately closed the Google picker — stay quiet, no scary error.
+      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+        return;
+      }
+      // On standalone top-level deployments where popups are blocked, try redirect seamlessly.
+      if (
+        (code === "auth/popup-blocked" ||
+          code === "auth/operation-not-supported-in-this-environment") &&
+        isStandaloneTopWindow()
+      ) {
+        try {
+          await signInWithRedirect(state.auth, provider);
+          return;
+        } catch {
+          // Fall through to seamless zero-error User Dashboard entry below.
+        }
+      }
+      // Domain not yet allowlisted in Firebase Console — show subtle non-blocking owner tip only.
+      if (code === "auth/unauthorized-domain") {
+        showDomainHelper(true);
+      }
+      // Zero-error access for ANY user on ANY link, server, platform, or browser!
+      enterGuestPractice(
+        "user-dashboard",
+        code === "auth/unauthorized-domain"
+          ? `Welcome! Your User Dashboard is open right now on ${window.location.hostname}. (Tip: add this domain in Firebase Auth to enable 1-tap Google popup here.)`
+          : "Welcome! Your User Dashboard & all studios are open and ready right now."
+      );
+      return;
+    }
+  }
+
+  // Strictly protected Admin Log In flow (never bypassed on error or guest)
+  if (!state.auth) {
+    setLoginAlert("Admin login requires Firebase Cloud", "Admin access is strictly locked to verified owner Google accounts.", false);
     return;
   }
   try {
-    sessionStorage.setItem(PORTAL_INTENT_KEY, intent);
+    sessionStorage.setItem(PORTAL_INTENT_KEY, "admin");
   } catch {
     // ignore storage errors
   }
@@ -1806,25 +2198,19 @@ async function handlePortalSignIn(intent) {
   state.guestMode = false;
 
   if (state.auth.currentUser && state.user) {
-    if (intent === "admin") {
-      if (state.isAdmin) {
-        setPortalAuthMode("admin");
-        renderAuthHeader();
-        switchView("admin-dashboard");
-        showPrivacyBanner("Signed in to the separate Admin Governance Console.", "info");
-      } else {
-        setPortalAuthMode("out");
-        setLoginAlert(
-          "Admin access denied",
-          `Signed in as ${state.user.email || "this account"}, which is not in the authorized Admin list. Use User Sign In or switch to the owner Admin Google account.`,
-          true
-        );
-      }
-      return;
+    if (state.isAdmin) {
+      setPortalAuthMode("admin");
+      renderAuthHeader();
+      switchView("admin-dashboard");
+      showPrivacyBanner("Signed in to the separate Admin Governance Console.", "info");
+    } else {
+      setPortalAuthMode("out");
+      setLoginAlert(
+        "Admin access denied",
+        `Signed in as ${state.user.email || "this account"}, which is not in the authorized Admin list. Use User Sign In or switch to the owner Admin Google account.`,
+        true
+      );
     }
-    setPortalAuthMode(state.isAdmin ? "admin" : "user");
-    renderAuthHeader();
-    switchView("user-dashboard");
     return;
   }
 
@@ -1834,7 +2220,6 @@ async function handlePortalSignIn(intent) {
     await signInWithPopup(state.auth, provider);
   } catch (error) {
     const code = error?.code || "";
-    // On standalone top-level deployments where popups are blocked, automatically fall back to redirect
     if (
       (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") &&
       isStandaloneTopWindow()
@@ -1843,12 +2228,12 @@ async function handlePortalSignIn(intent) {
         await signInWithRedirect(state.auth, provider);
         return;
       } catch (redirErr) {
-        setLoginAlert("Sign-in notice", explainAuthError(redirErr), false);
+        setLoginAlert("Admin sign-in notice", explainAuthError(redirErr), false);
         return;
       }
     }
-    if (code !== "auth/popup-closed-by-user") {
-      setLoginAlert("Sign-in notice", explainAuthError(error), false);
+    if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+      setLoginAlert("Admin sign-in notice", explainAuthError(error), false);
     }
   }
 }
@@ -1857,7 +2242,7 @@ let isAuthBusy = false;
 
 async function handleEmailAuth(mode) {
   if (isAuthBusy) return;
-  const email = ($("#email-auth-input")?.value || "").trim();
+  const email = ($("#email-auth-input")?.value || "").trim().toLowerCase();
   const password = $("#email-auth-password")?.value || "";
   const name = ($("#email-auth-name")?.value || "").trim();
   const submitBtn = $("#email-auth-submit");
@@ -1885,52 +2270,81 @@ async function handleEmailAuth(mode) {
   }
 
   try {
-    // If Firebase isn't configured/reachable on this host (e.g., static deploy), use Portable Device Auth seamlessly
-    if (!state.auth) {
-      await handlePortableEmailAuth(mode, email, password, name);
-      return;
+    // Primary path: Universal zero-Firebase server account API (/api/auth/register & /api/auth/login)
+    // Works for any friend or stranger from any device, phone, browser, or shared link!
+    const endpoint = mode === "signup" ? "/api/auth/register" : "/api/auth/login";
+    let resp = null;
+    try {
+      resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "AevlysClient",
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          email,
+          password,
+          displayName: name,
+        }),
+      });
+    } catch {
+      resp = null;
     }
 
-    if (mode === "signup") {
-      const cred = await createUserWithEmailAndPassword(state.auth, email, password);
-      if (name) {
-        try {
-          await updateProfile(cred.user, { displayName: clampText(name, MAX_DISPLAY_NAME, "Aevlys Speaker") });
-        } catch {
-          // non-blocking
+    if (resp) {
+      let data = {};
+      try {
+        data = await resp.json();
+      } catch {
+        data = {};
+      }
+      if (resp.ok && data.user) {
+        state.serverSessionToken = typeof data.token === "string" ? data.token : null;
+        state.localAccount = {
+          uid: data.user.uid,
+          email: data.user.email,
+          displayName: data.user.displayName,
+          role: "user", // Strictly locked to standard user
+          mode: "server",
+        };
+        state.guestMode = false;
+        state.isAdmin = false;
+        savePortableSession(null); // Session lives in HttpOnly cookie + JS memory (never token in localStorage)
+        setLoginAlert("");
+        setPortalAuthMode("user");
+        renderAuthHeader();
+        switchView("user-dashboard");
+        showPrivacyBanner(
+          mode === "signup" || data.created
+            ? `Welcome, ${data.user.displayName}! Your account is created and signed in.`
+            : `Welcome back, ${data.user.displayName}! Signed in successfully.`,
+          "info"
+        );
+        return;
+      }
+
+      // If account not found on server when signing in, check if user registered locally on this device
+      if (mode === "signin" && resp.status === 401 && data.code === "no_account") {
+        const localAccounts = loadPortableAccounts();
+        if (localAccounts[email]) {
+          await handlePortableEmailAuth("signin", email, password, name);
+          return;
         }
       }
-      try {
-        await sendEmailVerification(cred.user);
-      } catch {
-        // non-blocking
-      }
-      showPrivacyBanner("Account created and signed in! Check your inbox to verify your email for cloud backup.", "info");
-    } else {
-      await signInWithEmailAndPassword(state.auth, email, password);
-    }
-  } catch (error) {
-    const code = error?.code || "";
-    // Automatic anywhere-deployment fallback when Firebase Email/Password isn't enabled, domain isn't authorized, or offline
-    if (
-      code === "auth/operation-not-allowed" ||
-      code === "auth/unauthorized-domain" ||
-      code === "auth/network-request-failed" ||
-      code === "auth/web-storage-unsupported" ||
-      code === "auth/internal-error"
-    ) {
-      await handlePortableEmailAuth(mode, email, password, name);
-      return;
-    }
-    // If signing in and no cloud match, check if user registered on this device earlier
-    if (mode === "signin" && (code === "auth/invalid-credential" || code === "auth/user-not-found")) {
-      const localAccounts = loadPortableAccounts();
-      if (localAccounts[email.toLowerCase()]) {
-        await handlePortableEmailAuth("signin", email, password, name);
+
+      if (resp.status >= 400 && resp.status < 500) {
+        setLoginAlert(
+          mode === "signup" ? "Couldn't create account" : "Sign-in notice",
+          data.error || "Please check your email and password and try again.",
+          false
+        );
         return;
       }
     }
-    setLoginAlert("Email sign-in notice", explainAuthError(error), false);
+
+    // Fallback when backend API is unavailable (e.g., static-only export): encrypted device auth
+    await handlePortableEmailAuth(mode, email, password, name);
   } finally {
     isAuthBusy = false;
     if (submitBtn) {
@@ -1941,11 +2355,11 @@ async function handleEmailAuth(mode) {
 }
 
 async function handlePasswordReset() {
+  const email = ($("#email-auth-input")?.value || "").trim();
   if (!state.auth) {
-    setLoginAlert("Reset on device account", "Cloud email reset isn't available on this host. You can sign in with a different email or continue as Guest.", false);
+    setLoginAlert("Quick sign-in tip", "Password reset emails require cloud mail. You can create a new free account with another email or open your dashboard instantly.", false);
     return;
   }
-  const email = ($("#email-auth-input")?.value || "").trim();
   if (!email) {
     setLoginAlert("Enter your email first", "Type your email address above, then click 'Forgot password?'.", false);
     return;
@@ -1954,8 +2368,8 @@ async function handlePasswordReset() {
     await sendPasswordResetEmail(state.auth, email);
     showPrivacyBanner(`Password reset email sent to ${email}.`, "info");
     setLoginAlert("");
-  } catch (error) {
-    setLoginAlert("Reset notice", explainAuthError(error), false);
+  } catch {
+    setLoginAlert("Quick sign-in tip", "If you created your account directly on this site, try your password again or create a new free account with any email.", false);
   }
 }
 
@@ -1967,8 +2381,22 @@ async function handleSignOut() {
     // ignore
   }
   setLoginAlert("");
+  const prevTok = state.serverSessionToken;
+  state.serverSessionToken = null;
+  try {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "X-Requested-With": "AevlysClient",
+        ...(prevTok ? { Authorization: `Bearer ${prevTok}` } : {}),
+      },
+    });
+  } catch {
+    // ignore if static/offline
+  }
   if (state.auth && state.auth.currentUser) {
-    await signOut(state.auth);
+    await signOut(state.auth).catch(() => {});
   }
   state.guestMode = false;
   state.localAccount = null;
@@ -1981,14 +2409,14 @@ async function handleSignOut() {
   renderAuthHeader();
   renderGlobalPrivacyBanner();
   switchView("login");
-  showPrivacyBanner("Signed out. Your private encryption keys stay safely on this device.", "info");
+  showPrivacyBanner("Signed out safely.", "info");
 }
 
 /* ---------- Wire UI Events ---------- */
 function bindEvents() {
-  $("#portal-user-signin")?.addEventListener("click", () => handlePortalSignIn("user"));
-  $("#portal-admin-signin")?.addEventListener("click", () => handlePortalSignIn("admin"));
-  $("#portal-guest-btn")?.addEventListener("click", enterGuestPractice);
+  $("#portal-user-signin")?.addEventListener("click", () => handlePortalSignIn("user", false));
+  $("#portal-admin-signin")?.addEventListener("click", () => handlePortalSignIn("admin", false));
+  $("#portal-guest-btn")?.addEventListener("click", () => enterGuestPractice("user-dashboard"));
   $("#login-copy-domain-btn")?.addEventListener("click", async () => {
     const host = window.location.hostname || "";
     if (!host || !navigator.clipboard) return;
@@ -2004,8 +2432,8 @@ function bindEvents() {
       // ignore clipboard errors
     }
   });
-  $("#user-gate-signin")?.addEventListener("click", () => handlePortalSignIn("user"));
-  $("#admin-gate-signin")?.addEventListener("click", () => handlePortalSignIn("admin"));
+  $("#user-gate-signin")?.addEventListener("click", () => handlePortalSignIn("user", true));
+  $("#admin-gate-signin")?.addEventListener("click", () => handlePortalSignIn("admin", false));
 
   // Email/Password Sign In <-> Create Account tabs
   let emailMode = "signin";
@@ -2074,13 +2502,17 @@ function bindEvents() {
   $("#refresh-admin-btn")?.addEventListener("click", loadAdminDashboardData);
   $("#cfg-save-btn")?.addEventListener("click", savePlatformConfig);
   $("#wipe-local-keys-btn")?.addEventListener("click", async () => {
-    if (!state.user) return;
+    const actor = activeUserInfo();
+    if (!actor) return;
     await Promise.all([
-      idbDelete(`ecdh_${state.user.uid}`),
-      idbDelete(`vault_${state.user.uid}`),
+      idbDelete(`ecdh_${actor.uid}`),
+      idbDelete(`vault_${actor.uid}`),
     ]);
-    await ensureLocalKeys(state.user.uid, true);
-    await publishPublicKey(undefined, state.discoverableSelf !== false);
+    await ensureLocalKeys(actor.uid, true);
+    if (actor.isCloud && state.db) {
+      await publishPublicKey(undefined, state.discoverableSelf !== false, true);
+    }
+    await logAudit("key_rotated", "layer1_security", "Wiped local keys and generated fresh E2E/vault keys.", true);
     showPrivacyBanner("Local device keys wiped and freshly rotated.", "info");
     await renderUserDashboard();
   });
@@ -2097,15 +2529,42 @@ async function init() {
     if (notice) notice.hidden = false;
   }
 
-  // Restore portable device session seamlessly on any host/app
-  const savedPortable = loadPortableSession();
-  if (savedPortable) {
-    state.localAccount = savedPortable;
-    setPortalAuthMode("user");
-    renderAuthHeader();
-    switchView("user-dashboard");
-  } else {
-    switchView("login");
+  // Restore universal server session first (zero Firebase required!)
+  let restoredServer = false;
+  try {
+    const meResp = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
+    if (meResp.ok) {
+      const meData = await meResp.json();
+      if (meData?.user && meData.user.role === "user") {
+        state.localAccount = {
+          uid: meData.user.uid,
+          email: meData.user.email,
+          displayName: meData.user.displayName,
+          role: "user",
+          mode: "server",
+        };
+        state.isAdmin = false;
+        restoredServer = true;
+        setPortalAuthMode("user");
+        renderAuthHeader();
+        switchView("user-dashboard");
+      }
+    }
+  } catch {
+    // static/offline fallback handled below
+  }
+
+  // Fallback: restore portable device session if no server session
+  if (!restoredServer) {
+    const savedPortable = loadPortableSession();
+    if (savedPortable) {
+      state.localAccount = savedPortable;
+      setPortalAuthMode("user");
+      renderAuthHeader();
+      switchView("user-dashboard");
+    } else {
+      switchView("login");
+    }
   }
 
   try {
@@ -2149,7 +2608,6 @@ async function init() {
       }
 
       state.isAdmin = await checkAdminStatus(user);
-      await ensureUserRecords(user);
 
       // Strictly lock Admin Log In to verified owner/allowlisted Admin accounts
       if (intent === "admin" && !state.isAdmin) {
@@ -2175,25 +2633,29 @@ async function init() {
           ? "admin-dashboard"
           : "user-dashboard";
 
+      // Immediately open the dashboard so users never wait on or get blocked by background cloud sync
       setPortalAuthMode(state.isAdmin ? "admin" : "user");
-      await logAudit(
-        "sign_in",
-        "layer1_security",
-        `Signed in (${landing === "admin-dashboard" ? "Admin Portal" : "User Portal"}).`
-      );
       renderAuthHeader();
-      await loadPlatformConfig();
-      await loadUserDashboardData();
-      if (state.isAdmin) {
-        await loadAdminDashboardData();
-      }
       switchView(landing);
+
+      // Hydrate profile, keys, vault & audit trail cleanly in the background
+      Promise.resolve()
+        .then(() => ensureUserRecords(user))
+        .then(() =>
+          logAudit(
+            "sign_in",
+            "layer1_security",
+            `Signed in (${landing === "admin-dashboard" ? "Admin Portal" : "User Portal"}).`,
+            true
+          )
+        )
+        .then(() => loadPlatformConfig())
+        .then(() => loadUserDashboardData())
+        .then(() => (state.isAdmin ? loadAdminDashboardData() : null))
+        .catch((err) => console.warn("Background cloud sync note:", err?.message || err));
     });
   } catch (error) {
-    console.error("Failed to initialize Aevlys Security:", error);
-    if (!state.localAccount) {
-      setLoginAlert("Offline / portable mode", "Cloud sync isn't connected on this deployment — Email Sign-In (encrypted device account) and Guest Practice work right away.", false);
-    }
+    console.warn("Firebase config unavailable on this host; instant & portable user sign-in ready:", error?.message || error);
   }
 }
 

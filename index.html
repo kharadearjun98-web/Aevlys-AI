@@ -506,18 +506,18 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
       <div class="grid gap-4 md:grid-cols-2 mt-5">
         <article class="portal-card user">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="portal-badge">WORKS IN ANY APP &amp; DOMAIN</span>
-            <span class="meta-note">Web · Mobile · WebView · Static</span>
+            <span class="portal-badge">OPEN TO EVERYONE</span>
+            <span class="meta-note">No Setup · Any Device · Any Link</span>
           </div>
           <div>
             <h2 class="display" style="font-size:clamp(1.5rem,3vw,2.05rem)">User Sign In</h2>
-            <p class="lede mt-2" style="font-size:.94rem">Sign in anywhere this app is deployed — with <b>Google</b>, <b>any Email ID</b> (auto-switches to encrypted device login if a domain isn’t authorized yet), or instant <b>Guest Practice</b>.</p>
+            <p class="lede mt-2" style="font-size:.94rem">Anyone can join in seconds — sign in with <b>Google</b>, create an account with <b>any Email ID &amp; Password</b> (works across devices), or open the dashboard instantly.</p>
           </div>
           <div class="vg-domain-helper" id="login-webview-notice" style="margin-top:0" hidden>
-            <span>In-app browser detected — popups may be blocked. <b>Email Sign-In</b> or <b>Continue as Guest</b> works instantly right here.</span>
+            <span>In-app browser detected — tap <b>Continue with Google</b> or <b>Create Account</b> to enter immediately.</span>
           </div>
           <button type="button" class="btn btn-primary btn-lg w-full" id="portal-user-signin">Continue with Google</button>
-          <div class="auth-divider">or sign in with any email</div>
+          <div class="auth-divider">or create account / sign in with email</div>
           <form class="email-auth-box" id="email-auth-form" autocomplete="on">
             <div class="seg" role="group" aria-label="Email sign in mode" style="width:max-content">
               <button type="button" id="email-tab-signin" aria-pressed="true">Sign In</button>
@@ -542,8 +542,9 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
               <button type="submit" class="btn btn-primary btn-sm" id="email-auth-submit">Sign In with Email</button>
               <button type="button" class="meta-note" id="email-forgot-btn" style="background:none;border:0;cursor:pointer;text-decoration:underline">Forgot password?</button>
             </div>
+            <p class="meta-note" style="margin:0">New here? Enter any email &amp; password (6+ characters) — your account is created and signed in automatically.</p>
           </form>
-          <button type="button" class="btn btn-ghost btn-sm w-full" id="portal-guest-btn">Continue as Guest (Instant Voice &amp; Video Practice)</button>
+          <button type="button" class="btn btn-ghost btn-sm w-full" id="portal-guest-btn">Open User Dashboard Instantly (No Login Needed)</button>
         </article>
 
         <article class="portal-card admin">
@@ -1119,13 +1120,14 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
     <!-- ============ USER DASHBOARD (3-Layer Privacy + E2E Vault & Chat) ============ -->
     <section data-view="user-dashboard" hidden aria-labelledby="user-dash-title">
       <div id="user-dash-gate" class="card card-hero card-pad text-center">
-        <p class="eyebrow">User Access · 3-Layer Privacy</p>
-        <h1 id="user-dash-title" data-focus class="display h2-size mt-3">Your Voice. Your Data. <span class="grad-text">Your Control.</span></h1>
-        <p class="lede mt-3 max-w-[40rem] mx-auto" id="user-gate-desc">Sign in with Google to unlock your cloud-synced encrypted pitch vault (AES-256-GCM) and WhatsApp-style end-to-end encrypted chat — or practice immediately using your portable device account.</p>
+        <p class="eyebrow">User Dashboard · Open Access · Ready Anywhere</p>
+        <h1 id="user-dash-title" data-focus class="display h2-size mt-3">Your Voice. Your Data. <span class="grad-text">Welcome In.</span></h1>
+        <p class="lede mt-3 max-w-[42rem] mx-auto" id="user-gate-desc">Every Voice DNA, Video &amp; Voice Pitch Studio, and Avatar Arena tool is unlocked and ready for you. Connect Google anytime to enable cloud-synced encrypted vaults and E2E chat.</p>
         <div class="flex justify-center gap-3 mt-6 flex-wrap">
-          <button type="button" class="btn btn-primary btn-lg" id="user-gate-signin">Sign in with Google Cloud</button>
-          <button type="button" class="btn btn-ghost btn-lg" data-nav-view="gesture-studio">Video &amp; Voice Studio</button>
-          <button type="button" class="btn btn-ghost btn-lg" data-nav-view="home">Voice DNA Studio</button>
+          <button type="button" class="btn btn-primary btn-lg" data-nav-view="gesture-studio">Open Video &amp; Voice Studio</button>
+          <button type="button" class="btn btn-ghost btn-lg" data-nav-view="home">Open Voice DNA Studio</button>
+          <button type="button" class="btn btn-ghost btn-lg" data-nav-view="arena">Open Avatar Arena</button>
+          <button type="button" class="btn btn-ghost btn-lg" id="user-gate-signin">Sync with Google</button>
         </div>
       </div>
 
@@ -1133,14 +1135,15 @@ body:not([data-auth="out"]) #login-trust-pill{display:none}
         <div class="card card-hero card-pad">
           <div class="flex items-start justify-between gap-4 flex-wrap">
             <div>
-              <p class="eyebrow">User Dashboard · Role-Isolated Access</p>
+              <p class="eyebrow">User Dashboard · Full Access · 3-Layer Privacy</p>
               <h2 class="display h2-size mt-2">Privacy &amp; E2E Security Center</h2>
-              <p class="lede mt-2 max-w-[42rem]">Your private keys are generated in this browser and stored only in local device storage. Not even Aevlys admins can read your encrypted pitches or private chats.</p>
+              <p class="lede mt-2 max-w-[42rem]">All speaking studios, encrypted pitch vault, E2E encrypted chat, privacy controls, data export, and GDPR tools are active for everyone. Your private keys stay strictly inside your browser.</p>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <span class="badge good" id="u-account-status">Active</span>
-              <button type="button" class="btn btn-primary btn-sm" data-nav-view="home">Open Voice DNA Studio</button>
+              <button type="button" class="btn btn-primary btn-sm" data-nav-view="home">Voice DNA Studio</button>
               <button type="button" class="btn btn-ghost btn-sm" data-nav-view="gesture-studio">Video Gesture Studio</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-nav-view="arena">Avatar Arena</button>
               <button type="button" class="btn btn-ghost btn-sm" id="refresh-user-btn">Refresh</button>
               <button type="button" class="btn btn-ghost btn-sm" id="rotate-keys-btn">Rotate E2E Keys</button>
             </div>

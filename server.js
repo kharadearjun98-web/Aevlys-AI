@@ -1,4 +1,6 @@
 import express from "express";
+import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,13 +45,193 @@ function findPronunciations(payload) {
 }
 
 const app = express();
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "16kb" }));
 
 app.use((_req, res, next) => {
   res.setHeader("Permissions-Policy", "microphone=(self), camera=(self)");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   next();
 });
+
+/* ---------- Universal User Auth API (Zero Firebase Required · Strictly role: "user") ---------- */
+const SESSION_COOKIE = "aevlys_user_session";
+const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 30;
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+const DATA_DIR = path.resolve(__dirname, "data");
+const USERS_FILE = path.resolve(DATA_DIR, "users.json");
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const RATE_MAX_ATTEMPTS = 30;
+const authAttempts = new Map();
+
+function b64Url(buf) {
+  return Buffer.from(buf).toString("base64url");
+}
+
+function readUsersStore() {
+  try {
+    if (!USERS_FILE.startsWith(DATA_DIR + path.sep)) return {};
+    if (!fs.existsSync(USERS_FILE)) return {};
+    const raw = fs.readFileSync(USERS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeUsersStore(store) {
+  if (!USERS_FILE.startsWith(DATA_DIR + path.sep)) {
+    throw new Error("Invalid user store path.");
+  }
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  const tmpFile = path.resolve(DATA_DIR, `users.${crypto.randomBytes(6).toString("hex")}.tmp`);
+  if (!tmpFile.startsWith(DATA_DIR + path.sep)) {
+    throw new Error("Invalid temp file path.");
+  }
+  fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), { mode: 0o600 });
+  fs.renameSync(tmpFile, USERS_FILE);
+}
+
+function scryptHashAsync(password, saltHex) {
+  return new Promise((resolve, reject) => {
+    const salt = saltHex ? Buffer.from(saltHex, "hex") : crypto.randomBytes(16);
+    crypto.scrypt(password, salt, 32, { N: 16384, r: 8, p: 1 }, (err, derived) => {
+      if (err) reject(err);
+      else resolve({ salt: salt.toString("hex"), hash: derived.toString("hex") });
+    });
+  });
+}
+
+function signSessionToken(user) {
+  const payload = {
+    uid: user.uid,
+    email: user.email,
+    displayName: user.displayName,
+    role: "user", // Strictly standard user; never grants Admin
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SEC,
+  };
+  const body = b64Url(JSON.stringify(payload));
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(body).digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    if (!payload || payload.role !== "user" || typeof payload.email !== "string") return null;
+    if (typeof payload.exp !== "number" || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return {
+      uid: String(payload.uid || ""),
+      email: String(payload.email),
+      displayName: String(payload.displayName || payload.email.split("@")[0]),
+      role: "user",
+      mode: "server",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(header) {
+  const out = {};
+  if (!header || typeof header !== "string") return out;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    out[key] = decodeURIComponent(val);
+  }
+  return out;
+}
+
+function extractSessionToken(req) {
+  const auth = req.get("authorization") || "";
+  if (auth.startsWith("Bearer ")) {
+    const tok = auth.slice(7).trim();
+    if (tok) return tok;
+  }
+  const cookies = parseCookies(req.get("cookie") || "");
+  return cookies[SESSION_COOKIE] || "";
+}
+
+function isHttpsRequest(req) {
+  const proto = (req.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  return req.secure || proto === "https";
+}
+
+function setSessionCookie(req, res, token) {
+  const attrs = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    `Max-Age=${SESSION_MAX_AGE_SEC}`,
+  ];
+  if (isHttpsRequest(req)) {
+    attrs.push("Secure", "SameSite=None", "Partitioned");
+  } else {
+    attrs.push("SameSite=Lax");
+  }
+  res.setHeader("Set-Cookie", attrs.join("; "));
+}
+
+function clearSessionCookie(req, res) {
+  const attrs = [`${SESSION_COOKIE}=`, "Path=/", "HttpOnly", "Max-Age=0"];
+  if (isHttpsRequest(req)) {
+    attrs.push("Secure", "SameSite=None", "Partitioned");
+  } else {
+    attrs.push("SameSite=Lax");
+  }
+  res.setHeader("Set-Cookie", attrs.join("; "));
+}
+
+function verifyMutationOrigin(req, res, next) {
+  if (req.get("x-requested-with") === "AevlysClient") return next();
+  const origin = req.get("origin");
+  if (!origin) return next();
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = ((req.get("x-forwarded-host") || req.get("host") || "").split(",")[0]).trim().toLowerCase();
+    if (originHost && expectedHost && originHost === expectedHost) {
+      return next();
+    }
+  } catch {
+    // reject invalid origin below
+  }
+  return res.status(403).json({ error: "Invalid request origin." });
+}
+
+function checkRateLimit(req) {
+  const ip = (req.ip || req.socket?.remoteAddress || "unknown").slice(0, 64);
+  const now = Date.now();
+  const entry = authAttempts.get(ip);
+  if (!entry || now - entry.start > RATE_WINDOW_MS) {
+    authAttempts.set(ip, { start: now, count: 1 });
+    return true;
+  }
+  entry.count += 1;
+  if (authAttempts.size > 2000) {
+    for (const [k, v] of authAttempts.entries()) {
+      if (now - v.start > RATE_WINDOW_MS) authAttempts.delete(k);
+    }
+  }
+  return entry.count <= RATE_MAX_ATTEMPTS;
+}
 
 app.get("/api/oxford", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -123,9 +305,147 @@ app.get("/api/auth/health", (req, res) => {
   return res.status(200).json({
     ok: true,
     host: req.hostname || "",
-    modes: ["google", "email_cloud", "email_portable", "guest"],
+    modes: ["server_email", "google", "email_portable", "guest"],
     adminRestricted: true,
   });
+});
+
+app.get("/api/auth/me", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const user = verifySessionToken(extractSessionToken(req));
+  return res.status(200).json({ user: user || null });
+});
+
+app.post("/api/auth/register", verifyMutationOrigin, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!checkRateLimit(req)) {
+    return res.status(429).json({ error: "Too many attempts. Please wait a few minutes and try again." });
+  }
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  const rawName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
+
+  if (!email || email.length > 254 || !EMAIL_RE.test(email)) {
+    return res.status(400).json({ code: "invalid_email", error: "Enter a valid email address." });
+  }
+  if (!password || password.length < 6 || password.length > 128) {
+    return res.status(400).json({ code: "weak_password", error: "Password must be between 6 and 128 characters." });
+  }
+  const displayName = (rawName || email.split("@")[0] || "Speaker").slice(0, 80);
+
+  try {
+    const store = readUsersStore();
+    if (store[email]) {
+      return res.status(409).json({
+        code: "already_exists",
+        error: "An account with this email already exists. Switch to Sign In and enter your password.",
+      });
+    }
+    const { salt, hash } = await scryptHashAsync(password, null);
+    const record = {
+      uid: `usr_${crypto.randomBytes(10).toString("hex")}`,
+      email,
+      displayName,
+      salt,
+      hash,
+      role: "user", // Strictly locked to standard user
+      createdAt: new Date().toISOString(),
+    };
+    store[email] = record;
+    writeUsersStore(store);
+
+    const user = {
+      uid: record.uid,
+      email: record.email,
+      displayName: record.displayName,
+      role: "user",
+      mode: "server",
+    };
+    const token = signSessionToken(user);
+    setSessionCookie(req, res, token);
+    return res.status(201).json({ user, token });
+  } catch (err) {
+    console.error("Register error:", err?.message || err);
+    return res.status(500).json({ error: "Could not create account right now." });
+  }
+});
+
+app.post("/api/auth/login", verifyMutationOrigin, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!checkRateLimit(req)) {
+    return res.status(429).json({ error: "Too many attempts. Please wait a few minutes and try again." });
+  }
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+
+  if (!email || !EMAIL_RE.test(email)) {
+    return res.status(400).json({ code: "invalid_email", error: "Enter a valid email address." });
+  }
+  if (!password || password.length < 6 || password.length > 128) {
+    return res.status(400).json({ code: "weak_password", error: "Enter a valid password (at least 6 characters)." });
+  }
+
+  try {
+    const store = readUsersStore();
+    const existing = store[email];
+    if (!existing) {
+      // Seamless first-time access: create a new standard user account immediately with salted scrypt hash.
+      // Existing accounts always require strict password verification below.
+      const rawName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
+      const displayName = (rawName || email.split("@")[0] || "Speaker").slice(0, 80);
+      const { salt, hash } = await scryptHashAsync(password, null);
+      const record = {
+        uid: `usr_${crypto.randomBytes(10).toString("hex")}`,
+        email,
+        displayName,
+        salt,
+        hash,
+        role: "user", // Strictly locked to standard user
+        createdAt: new Date().toISOString(),
+      };
+      store[email] = record;
+      writeUsersStore(store);
+
+      const newUser = {
+        uid: record.uid,
+        email: record.email,
+        displayName: record.displayName,
+        role: "user",
+        mode: "server",
+      };
+      const newToken = signSessionToken(newUser);
+      setSessionCookie(req, res, newToken);
+      return res.status(201).json({ user: newUser, token: newToken, created: true });
+    }
+    const { hash } = await scryptHashAsync(password, existing.salt);
+    const a = Buffer.from(hash, "hex");
+    const b = Buffer.from(existing.hash, "hex");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(401).json({
+        code: "wrong_password",
+        error: "Incorrect password for this email. Double-check it and try again.",
+      });
+    }
+    const user = {
+      uid: existing.uid,
+      email: existing.email,
+      displayName: existing.displayName,
+      role: "user", // Strictly locked to standard user
+      mode: "server",
+    };
+    const token = signSessionToken(user);
+    setSessionCookie(req, res, token);
+    return res.status(200).json({ user, token, created: false });
+  } catch (err) {
+    console.error("Login error:", err?.message || err);
+    return res.status(500).json({ error: "Could not sign in right now." });
+  }
+});
+
+app.post("/api/auth/logout", verifyMutationOrigin, (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  clearSessionCookie(req, res);
+  return res.status(200).json({ ok: true });
 });
 
 const indexHtmlPath = path.join(__dirname, "index.html");
