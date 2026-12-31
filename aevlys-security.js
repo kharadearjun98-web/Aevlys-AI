@@ -5,11 +5,6 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  updateProfile,
-  sendEmailVerification,
-  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
   setPersistence,
@@ -1914,18 +1909,17 @@ function showDomainHelper(show) {
     return;
   }
   const host = window.location.hostname || "this domain";
-  txt.textContent = `Deployed on "${host}". Add this hostname to Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In here. Email/Password and Guest Practice already work immediately.`;
+  txt.textContent = `Add "${host}" to your authorized Google origins to enable verified sign-in here. Email sign-in and all studios already work immediately.`;
   box.hidden = false;
 }
 
 function explainAuthError(error) {
   const code = error?.code || "";
   if (code === "auth/unauthorized-domain") {
-    showDomainHelper(true);
-    return `Google Sign-In isn't authorized yet for "${window.location.hostname}". Add this domain in Firebase Console (copied below), or use Email Sign-In / Guest Practice right now.`;
+    return `Google Sign-In isn't authorized yet for "${window.location.hostname}". You can still sign in with Email or open the User Dashboard right now.`;
   }
   if (code === "auth/operation-not-allowed") {
-    return "Email/Password sign-in isn't enabled yet in Firebase Console. Click 'Continue with Google' or 'Continue as Guest' right now — or enable Email/Password under Firebase Console → Authentication → Sign-in method.";
+    return "Google Sign-In is not active on this host yet. Sign in with Email or open the User Dashboard right now.";
   }
   if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
     return "Email or password did not match. Double-check your details, reset your password, or use 'Create Account'.";
@@ -2384,7 +2378,7 @@ async function handlePortalSignIn(intent, fromInsideDashboard = false, forceRedi
 
   // Strictly protected Admin Log In flow (never bypassed on error or guest)
   if (!state.auth) {
-    setLoginAlert("Admin login requires Firebase Cloud", "Admin access is strictly locked to verified owner Google accounts.", false);
+    setLoginAlert("Admin login requires verified Google", "Admin access is strictly locked to verified owner Google accounts.", false);
     return;
   }
   try {
@@ -2553,22 +2547,11 @@ async function handleEmailAuth(mode) {
 }
 
 async function handlePasswordReset() {
-  const email = ($("#email-auth-input")?.value || "").trim();
-  if (!state.auth) {
-    setLoginAlert("Quick sign-in tip", "Password reset emails require cloud mail. You can create a new free account with another email or open your dashboard instantly.", false);
-    return;
-  }
-  if (!email) {
-    setLoginAlert("Enter your email first", "Type your email address above, then click 'Forgot password?'.", false);
-    return;
-  }
-  try {
-    await sendPasswordResetEmail(state.auth, email);
-    showPrivacyBanner(`Password reset email sent to ${email}.`, "info");
-    setLoginAlert("");
-  } catch {
-    setLoginAlert("Quick sign-in tip", "If you created your account directly on this site, try your password again or create a new free account with any email.", false);
-  }
+  setLoginAlert(
+    "Quick sign-in tip",
+    "Use 'Continue with Google' for passwordless access, or switch to 'Create Account' with a new email to get straight into your dashboard.",
+    false
+  );
 }
 
 async function handleSignOut() {
@@ -2628,7 +2611,7 @@ function bindEvents() {
         btn.textContent = "Copied!";
         setTimeout(() => (btn.textContent = "Copy Domain"), 1800);
       }
-      showPrivacyBanner(`Copied "${host}" — add it under Firebase Auth → Settings → Authorized domains.`, "info");
+      showPrivacyBanner(`Copied "${host}" to clipboard.`, "info");
     } catch {
       // ignore clipboard errors
     }
